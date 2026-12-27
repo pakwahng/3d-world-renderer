@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Melbourne in 3D</title>
+<meta name="description" content="Fly over, drive through and walk around the real Melbourne CBD in 3D, built from public data.">
+<meta name="theme-color" content="#1d2327">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='5' fill='%231d2327'/><path d='M6 26V13h5v13zm7 0V5h6v21zm8 0V10h5v16z' fill='%23ffc72c'/></svg>">
+<link rel="preload" href="vendor/fonts/barlow-condensed-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="app/style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/"}}</script>
+</head>
+<body data-mode="fly">
+<canvas id="view" tabindex="0" aria-label="3D view of the city"></canvas>
+<div id="labels" aria-hidden="true"></div>
+
+<div id="loading" role="status">
+  <p id="loading-text">Loading Melbourne</p>
+  <div class="track"><i id="loading-bar"></i></div>
+</div>
+
+<header>
+  <button id="places-button" aria-expanded="false" aria-controls="places">Places</button>
+  <button id="about-button" aria-haspopup="dialog">About</button>
+</header>
+<nav id="places" hidden aria-label="Places"></nav>
+
+<div id="roll" aria-live="polite"><div id="roll-inner"><strong id="street"></strong><span id="cross"></span></div></div>
+<div id="speed" hidden><b id="kmh">0</b> km/h</div>
+
+<div id="modes" role="group" aria-label="How to move">
+  <button data-set="fly" aria-pressed="true">Fly</button>
+  <button data-set="drive" aria-pressed="false">Drive</button>
+  <button data-set="walk" aria-pressed="false">Walk</button>
+</div>
+<p id="hint"></p>
+<div id="stick" hidden aria-hidden="true"><i></i></div>
+<button id="touch-view" hidden>Change view</button>
+
+<dialog id="about">
+  <h1 tabindex="-1" autofocus>Melbourne, from public data</h1>
+  <p>The buildings and river are the City of Melbourne's own aerial 3D scan, captured in May 2018. Up close, the streets are redrawn from the council's surveyed kerbs and paving, and each street tree stands where the council recorded it. Shopfronts, and the facades of towers finished since 2018, are made up.</p>
+  <p>Buildings finished since the scan appear as plain grey glass shapes, using surveyed heights captured between 2020 and 2023.</p>
+  <section id="keys"><h2>Keys</h2>
+  <dl>
+    <dt>1, 2, 3</dt><dd>Fly, drive, walk</dd>
+    <dt>W A S D or arrows</dt><dd>Move</dd>
+    <dt>Shift</dt><dd>Go faster</dd>
+    <dt>Space</dt><dd>Handbrake, when driving</dd>
+    <dt>C</dt><dd>Change view, when driving</dd>
+    <dt>R</dt><dd>Put the car back on the road</dd>
+    <dt>L</dt><dd>Show or hide building names</dd>
+  </dl></section>
+  <h2>Detail</h2>
+  <div id="detail" role="group" aria-label="Detail">
+    <button data-q="0.6">Lower</button><button data-q="1">Standard</button><button data-q="1.5">Higher</button>
+  </div>
+  <h2>Sources</h2>
+  <p>3D Textured Mesh 2018, Building Footprints 2023, Road Segments with Surface Type, and Urban Forest trees: <a href="https://data.melbourne.vic.gov.au/">City of Melbourne Open Data</a>, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, cropped, compressed and combined for this site. Street names, tram lines, water and building names: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, ODbL, through the <a href="https://overturemaps.org/">Overture Maps Foundation</a>.</p>
+  <form method="dialog"><button>Close</button></form>
+</dialog>
+<script type="module" src="app/main.js"></script>
+</body>
+</html>
