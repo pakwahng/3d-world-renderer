@@ -1,18 +1,11 @@
 """Cut one scan tile into cells, repack its texture, clear cars off the street and compress it."""
 from common import *
-import struct,io,subprocess,re
+import struct,io,subprocess,re,tidy
 from PIL import Image
 from scipy import ndimage as nd
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 Image.MAX_IMAGE_PIXELS=None
-_g=None
-def gd():
-    global _g
-    if _g is None:
-        g=np.load(W+'ground.npz');S=g['S'];near=nd.binary_closing(S>0,iterations=4)&~nd.binary_dilation(g['B'],iterations=2)&~(g['br']);C=((S>0)|near)&~nd.binary_dilation(g['B'],iterations=1)
-        cap=np.where(np.isin(S,[1,2,3,5]),5.5,3.0).astype('f4');_g=(g['G'],C,cap)
-    return _g
 OX,OY=2000,-250   # city centre in mesh frame (published frame = mesh - this)
 def pack(w,h,size):
     o=np.argsort(-h,kind='stable');x=y=row=0;px=np.zeros(len(w),int);py=px.copy()
@@ -36,18 +29,22 @@ def glb(path,P,UV,I,jpg):
     js=json.dumps(j).encode();js+=b' '*(-len(js)%4)
     open(path,'wb').write(struct.pack('<III',0x46546C67,2,28+len(js)+len(blob))+struct.pack('<II',len(js),0x4E4F534A)+js+struct.pack('<II',len(blob),0x004E4942)+blob)
 def tile(i,j,l,n,size,q,clear,extra=()):
+    if clear: extra=('-si','0.6','-se','0.0008','-slb',*extra)
     b=f'{W}m18/Tile_+{i:03d}_+{j:03d}_L{l}';V,VT,F,M=obj(b+'.obj');ims=[Image.open(f'{b}_{m}.jpg').convert('RGB') for m in range(M.max()+1)];SZ=np.array([m.size for m in ims])
     if clear:
-        G,C,cap=gd();x=np.clip(np.floor(V[:,0]-X0).astype(int),0,NX-1);y=np.clip(np.floor(V[:,1]-Y0).astype(int),0,NY-1)
-        g=G[y,x];h=V[:,2]-g;c=cap[y,x];hi=h>c;a=C[y,x]&~hi&(h>-4);out=~a&~hi
-        f=F[:,:,0];A=a[f].any(1);kill=A&~out[f].any(1);F=F[~kill];M=M[~kill];V[a,2]=np.minimum(V[a,2],g[a]-.12)
-        # drop scraps the clearing leaves behind (poles, half cars); buildings are never small, low and on a street
+        G=tidy.rasters()[0];V,F,M,wall=tidy.tidy(V,F,M,i,j)
+        # the colour of each wall a few metres up, for the shopfront drawn under it
+        w=wall[F[:,:,0]];h=V[F[:,:,0],2].mean(1)-G[np.clip((V[F[:,0,0],1]-Y0).astype(int),0,NY-1),np.clip((V[F[:,0,0],0]-X0).astype(int),0,NX-1)]
+        q_=(w[:,0]>=0)&(w[:,0]==w[:,1])&(h>4.5)&(h<14);acc=np.zeros((len(tidy.walls()[0]),4))
+        for s_ in range(len(ims)):
+            k_=q_&(M==s_);uv=(VT[F[k_][:,:,1]].mean(1)*SZ[s_]*[1,-1]+[0,SZ[s_][1]]).astype(int);small=np.asarray(ims[s_].reduce(4));rgb=small[np.clip(uv[:,1]//4,0,small.shape[0]-1),np.clip(uv[:,0]//4,0,small.shape[1]-1)]
+            np.add.at(acc,w[k_,0],np.c_[rgb,np.ones(len(rgb))])
+        u_=np.nonzero(acc[:,3])[0];np.savez(f'{W}meta/walls_{i}_{j}.npz',i=u_,c=acc[u_])
+        # leftovers floating free of any building: poles, wires, half cars
         _,wl=np.unique(np.round(V*50).astype(np.int64),axis=0,return_inverse=True);wl=wl.ravel();f=wl[F[:,:,0]];n_=wl.max()+1
         e=np.r_[f[:,:2],f[:,1:]];_,lab=connected_components(coo_matrix((np.ones(len(e)),(e[:,0],e[:,1])),shape=(n_,n_)),directed=False)
         vl=lab[wl];nl=lab.max()+1;mn=np.full((nl,3),1e9);mx=-mn;np.minimum.at(mn,vl,V);np.maximum.at(mx,vl,V)
-        on=np.zeros(nl,bool);on[vl[C[y,x]]]=True;ht=np.full(nl,-1e9);np.maximum.at(ht,vl,h)
-        scrap=on&((mx-mn)[:,:2].max(1)<8)&(ht<9)
-        ok=~scrap[vl[F[:,0,0]]];F=F[ok];M=M[ok];print(i,j,'scraps',int(scrap.sum()),'of',nl,flush=True)
+        scrap=((mx-mn).max(1)<6);ok=~scrap[vl[F[:,0,0]]];F=F[ok];M=M[ok]
     ox,oy=(i-12)*500,(j-12)*500;ctr=V[F[:,:,0]].mean(1);s=500/n
     cx=np.clip(((ctr[:,0]-ox)/s).astype(int),0,n-1);cy=np.clip(((ctr[:,1]-oy)/s).astype(int),0,n-1);res=[]
     for a in range(n):

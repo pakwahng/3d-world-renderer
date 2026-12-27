@@ -14,6 +14,8 @@ export class TileCity {
     this.frame = 0;
     this.quality = 1;
     this.radius = 4500;
+    this.low = false; // true when driving or walking
+    this.ease = 1; // lowered when the computer cannot keep up
     this.ktx = new KTX2Loader()
       .setTranscoderPath(new URL('../vendor/three/addons/libs/basis/', import.meta.url).href)
       .detectSupport(renderer);
@@ -39,7 +41,9 @@ export class TileCity {
 
   // Finest tiles are 7 cm per pixel, so they only matter close up.
   splitDistance(node) {
-    return (node.level === 16 ? 850 : 250) * this.quality;
+    // At street level the buildings in front hide most of what is further off.
+    const reach = this.low ? (node.level === 16 ? 430 : 210) : (node.level === 16 ? 850 : 250);
+    return reach * this.quality * this.ease;
   }
 
   update(camera) {
@@ -58,6 +62,8 @@ export class TileCity {
       if (!node.object.visible) { node.object.visible = true; this.changed = true; }
     }
     this.shown = this.show;
+    const fine = [...this.show].filter((n) => n.level === 20).map((n) => n.name.slice(3)).sort();
+    if (!this.fine || fine.join() !== this.fine.join()) { this.fine = fine; this.onFine?.(fine); }
     this.wanted.sort((a, b) => a.rank - b.rank);
     for (const { node } of this.wanted) {
       if (this.queue >= 8) break;

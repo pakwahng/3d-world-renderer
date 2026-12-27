@@ -229,7 +229,8 @@ export class Walk {
   enter(spot) {
     this.heading = spot.heading ?? 0;
     // Landing off-street usually means a rooftop or a building site, so start from the nearest street.
-    const [road] = this.ground.nearRoads(spot.x, spot.z, 90).filter((r) => !this.ground.blocked(r.x, r.z));
+    const lanes = (r) => r.d + (r.kind === 'service' ? 40 : 0);
+    const [road] = this.ground.nearRoads(spot.x, spot.z, 90).filter((r) => !this.ground.blocked(r.x, r.z)).sort((p, q) => lanes(p) - lanes(q));
     if (road && road.d > 14) spot = { x: road.x, z: road.z, heading: spot.heading };
     let at = null;
     for (let r = 0; r < 60 && !at; r += 2) for (let a = 0; a < 6.28; a += 0.5) {
@@ -237,7 +238,13 @@ export class Walk {
       if (!this.hits(x, z)) { at = { x, z }; break; }
     }
     if (!at) at = this.ground.nearestDrive(spot.x, spot.z) || spot;
-    if (spot.heading === undefined && road) this.heading = road.heading;
+    // Start with a view along the street, not a face full of wall.
+    const wall = (h) => [4, 8, 12, 16, 20].some((d) => this.ground.blocked(at.x + Math.sin(h) * d, at.z - Math.cos(h) * d));
+    if (road && (spot.heading === undefined || wall(this.heading))) {
+      const back = road.heading + Math.PI;
+      const turned = Math.cos(road.heading - this.heading) < 0 ? [back, road.heading] : [road.heading, back];
+      this.heading = turned.find((h) => !wall(h)) ?? turned[0];
+    }
     this.x = at.x; this.z = at.z; this.pitch = 0.06;
     this.y = this.ground.heightAt(this.x, this.z);
     this.vel.set(0, 0);

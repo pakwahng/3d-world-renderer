@@ -1,6 +1,6 @@
 """Step 7. Street files, rails, tree trunks, newer buildings, names, walls."""
 from tile import *
-import shapely,gzip,pickle,re,collections as C,mapbox_earcut as ec,pyarrow.parquet as pq
+import shapely,gzip,glob,pickle,re,collections as C,mapbox_earcut as ec,pyarrow.parquet as pq
 from street_surface import gz
 from PIL import ImageDraw
 O=W+'data/';os.makedirs(O+'street',exist_ok=True)
@@ -30,7 +30,14 @@ for r in pq.read_table(W+'raw/water.parquet',columns=['geometry','class','subtyp
             D.polygon([tuple(z) for z in osm(np.array(p.exterior.coords))-[X0,Y0]],fill=1)
             for t in p.interiors: D.polygon([tuple(z) for z in osm(np.array(t.coords))-[X0,Y0]],fill=0)
 wt=np.array(im)>0
-bl=(B|wt)&~np.isin(S,[1,2,3,4,6]);bl|=nd.binary_opening(~np.isfinite(H),iterations=3);bl=nd.binary_opening(bl,iterations=1);bl=bl[y0-Y0:y0-Y0+h,x0-X0:x0-X0+w]
+bl=(B|wt)&~np.isin(S,[1,2,3,4,6]);bl|=nd.binary_opening(~np.isfinite(H),iterations=3);bl=nd.binary_opening(bl,iterations=1)
+# off the street, anything still standing in the scan is solid too
+import tidy
+_,cleared,crown,_=tidy.rasters();bl|=nd.binary_opening((np.where(np.isfinite(H),H,G)-G>2)&~cleared&~crown&~g['br'],iterations=1)
+for x,y in np.load(W+'trees.npz')['T'][:,:2]:
+    r,c=int(y-Y0),int(x-X0)
+    if S[r,c] not in(1,2,3): bl[r,c]=True  # trunks, but never on the carriageway
+bl=bl[y0-Y0:y0-Y0+h,x0-X0:x0-X0+w]
 open(O+'walls.bin','wb').write(gzip.compress(np.packbits(bl,axis=1,bitorder='little').tobytes(),9))
 print('ground',os.path.getsize(O+'ground.bin'),'walls',os.path.getsize(O+'walls.bin'))
 # 3 named streets and tram rails
@@ -60,45 +67,20 @@ for r in rails:
             I+=[b,b+1,b+2,b+2,b+1,b+3]
 P=np.array(P);z=gz(P[:,0]+OX,P[:,1]+OY)+.025
 def mesh(path,P3,I,extra=None):
-    b=struct.pack('<II',len(P3),len(I))+np.c_[P3[:,0],P3[:,2],-P3[:,1]].astype('<f4').tobytes()+np.asarray(I,'<u4').tobytes();open(path,'wb').write(gzip.compress(b,9));print(path,len(P3),os.path.getsize(path))
+    b=struct.pack('<II',len(P3),len(I))+np.c_[P3[:,0],P3[:,2],-P3[:,1]].astype('<f4').tobytes()+np.asarray(I,'<u4').tobytes()+(b'' if extra is None else extra.tobytes());open(path,'wb').write(gzip.compress(b,9));print(path,len(P3),os.path.getsize(path))
 mesh(O+'rails.bin',np.c_[P,z],I)
-# 4 trunks for surveyed trees whose canopy is in the scan
-T=[]
-for t in json.load(open(W+'trees.json')):
-    try: yr=int(str(t.get('year_planted') or 1990)[:4])
-    except ValueError: yr=1990
-    if yr>2013: continue
-    p=ll2m([[float(t['longitude']),float(t['latitude'])]])[0];x,y=int(p[0]-X0),int(p[1]-Y0)
-    if not(520<p[0]<2980 and -1480<p[1]<980): continue
-    top=np.nanmax(H[y-1:y+2,x-1:x+2]);gr=G[y,x]
-    if top-gr<3.2 or top-gr>32: continue
-    T.append([round(p[0]-OX,1),round(p[1]-OY,1),round(float(gr),1),round(min(.45,max(.09,float(t.get('diameter_breast_height') or 25)/200)),2)])
-json.dump(T,open(O+'trunks.json','w'),separators=(',',':'));print('trunks',len(T))
+# 4 trees over the detailed area, with the size of crown the scan saw
+T=np.load(W+'trees.npz')['T'];T=T[(T[:,0]>500)&(T[:,0]<3000)&(T[:,1]>-1500)&(T[:,1]<1000)];T[:,0]-=OX;T[:,1]-=OY
+open(O+'trees.bin','wb').write(gzip.compress(np.round(T,2).astype('<f4').tobytes(),9));print('trees',len(T))
 # 5 buildings that rose after the scan
-P=[];I=[];N=[];cnt=C.Counter()
-for f in json.load(open(W+'fp.geojson'))['features']:
-    p=f['properties']
-    if p['footprint_type']!='Structure' or p['date_captured'][:4]=='2018': continue
-    for r in ([f['geometry']['coordinates']] if f['geometry']['type']=='Polygon' else f['geometry']['coordinates']):
-        a=shapely.Polygon(ll2m(r[0]),[ll2m(x) for x in r[1:]]);a=a if a.is_valid else a.buffer(0)
-        if a.is_empty or a.area<25: continue
-        for a in getattr(a,'geoms',[a]):
-            c=np.array(a.exterior.coords)[:-1];xs=np.arange(c[:,0].min(),c[:,0].max(),2);ys=np.arange(c[:,1].min(),c[:,1].max(),2);X,Y=np.meshgrid(xs,ys);X=X.ravel();Y=Y.ravel();k=shapely.contains_xy(a,X,Y)
-            if k.sum()<4: continue
-            xi=(X[k]-X0).astype(int);yi=(Y[k]-Y0).astype(int);k=(xi>=0)&(xi<NX)&(yi>=0)&(yi<NY)
-            if not k.any(): continue
-            old=np.nanpercentile(H[yi[k],xi[k]],60);top=p['footprint_max_elevation'];bot=p['footprint_min_elevation']
-            gr_=float(np.median(G[yi[k],xi[k]]));p95=np.nanpercentile(H[yi[k],xi[k]],95)
-            # a tower that was already most of this height is in the scan already (church spires, re-surveyed roofs)
-            if not np.isfinite(old) or top-old<7 or p95-gr_>.75*(top-gr_): continue
-            cnt[p['structure_id']]=max(cnt[p['structure_id']],top-G[yi[k][0],xi[k][0]])
-            bot=min(bot,max(old,bot)) ;bot=float(G[yi[k],xi[k]].min()) if bot<G[yi[k][0],xi[k][0]]+4 else bot
-            a=a.simplify(.15);rr=[np.array(z.coords)[:-1] for z in[a.exterior,*a.interiors]];v=np.concatenate(rr);e=ec.triangulate_float64(v,np.cumsum([len(z) for z in rr]).astype('u4'));b=len(P)
-            P+=[[*q,top] for q in v];I+=(e.reshape(-1,3)+b).ravel().tolist()
-            for z in rr:
-                for m in range(len(z)):
-                    b=len(P);u,w_=z[m],z[(m+1)%len(z)];P+=[[*u,bot],[*w_,bot],[*u,top],[*w_,top]];I+=[b,b+1,b+2,b+2,b+1,b+3]
-P=np.array(P,float);P[:,0]-=OX;P[:,1]-=OY;mesh(O+'newer.bin',P,I);print('newer structures',len(cnt),sorted(cnt.values())[-12:])
+P=[];I=[];K=[]
+for a,bot,top,gr,sid in pickle.load(open(W+'newer.pkl','rb')):
+    rr=[np.array(z.coords)[:-1] for z in[a.exterior,*a.interiors]];v=np.concatenate(rr);e=ec.triangulate_float64(v,np.cumsum([len(z) for z in rr]).astype('u4'));b=len(P);s_=int(sid)%251
+    P+=[[*q,top] for q in v];I+=(e.reshape(-1,3)+b).ravel().tolist();K+=[(s_,0)]*len(v)
+    for z in rr:
+        for m in range(len(z)):
+            b=len(P);u,w_=z[m],z[(m+1)%len(z)];P+=[[*u,bot],[*w_,bot],[*u,top],[*w_,top]];I+=[b,b+1,b+2,b+2,b+1,b+3];K+=[(s_,min(255,int(top-gr)))]*4
+P=np.array(P,float);P[:,0]-=OX;P[:,1]-=OY;mesh(O+'newer.bin',P,I,np.array(K,'u1'))
 # 6 labels: tall named buildings
 L={}
 for r in pq.read_table(W+'raw/building.parquet',columns=['geometry','names','height']).to_pylist():
@@ -109,7 +91,8 @@ for r in pq.read_table(W+'raw/building.parquet',columns=['geometry','names','hei
     t=np.nanmax(H[y-4:y+5,x-4:x+5]) if np.isfinite(H[y-4:y+5,x-4:x+5]).any() else 0;ht=max(t-G[y,x],0)
     L[nm]=[nm,round(c[0]-OX),round(c[1]-OY),round(float(max(t,(r['height'] or 0)+G[y,x] if (r['height'] or 0)>60 else 0))),round(float(max(ht,r['height'] or 0)))]
 L=sorted(L.values(),key=lambda l:-l[4]);print(len(L),L[:15]);json.dump(L[:900],open(O+'buildings.json','w'),separators=(',',':'),ensure_ascii=False)
-# 7 shopfronts and floor behind the scan: cameras in the air never saw under awnings, so the scan has holes there
+# 7 shopfronts, awnings and floor: cameras in the air never saw under awnings, so the scan has holes and smears there
+from scipy.spatial import cKDTree
 A=[]
 for f in json.load(open(W+'fp.geojson'))['features']:
     p=f['properties']
@@ -120,17 +103,48 @@ for f in json.load(open(W+'fp.geojson'))['features']:
         gr=G[int(m[1]-Y0),int(m[0]-X0)]
         if (p['footprint_min_elevation'] or 0)>gr+6: continue
         a=shapely.Polygon(c);A.append(a if a.is_valid else a.buffer(0))
-U=shapely.unary_union(A).buffer(-.55).simplify(.25);P=[];I=[]
+WA,WB=tidy.walls()[:2];acc=np.zeros((len(WA),4))
+for f in glob.glob(W+'meta/walls_*.npz'): z=np.load(f);acc[z['i']]+=z['c']
+k=acc[:,3]>3;wc=acc[k,:3]/acc[k,3:];wt_=cKDTree((WA[k]+WB[k])/2);print('coloured walls',k.sum())
+crown=np.load(W+'trees.npz')['crown'];hh=np.where(np.isfinite(H),H,G)-G;pick=lambda R,p:R[np.clip((p[:,1]-Y0).astype(int),0,NY-1),np.clip((p[:,0]-X0).astype(int),0,NX-1)]
+P=[];I=[];K=[];AP=[];AI=[];AK=[];steps=np.array([.8,1.4,2.,2.6,3.2]);rng=np.random.default_rng(4);runs=0;length=0
+PAL=np.array([[38,42,45],[222,216,200],[46,72,62],[92,34,38],[36,52,84],[150,148,142],[176,120,52],[240,238,232]])
+def quad(P,I,K,pts,k): b=len(P);P+=pts;K+=k;I+=[b,b+1,b+2,b+2,b+1,b+3]
+U=shapely.unary_union(A).simplify(.25)
 for a in U.geoms:
     if a.area<20: continue
+    a=shapely.geometry.polygon.orient(a)
     for z in [a.exterior,*a.interiors]:
         z=np.array(z.coords)
         for u,w_ in zip(z[:-1],z[1:]):
-            L_=np.hypot(*(w_-u));k=max(1,int(np.ceil(L_/12)));t=np.linspace(0,1,k+1)[:,None];q=u+(w_-u)*t;zz=gz(q[:,0],q[:,1])
-            for m in range(k):
-                b=len(P)
-                P+=[[*q[m],zz[m]-.4],[*q[m+1],zz[m+1]-.4],[*q[m],zz[m]+4.3],[*q[m+1],zz[m+1]+4.3]];I+=[b,b+1,b+2,b+2,b+1,b+3]
-P=np.array(P)-[OX,OY,0];mesh(O+'fronts.bin',P,I)
+            L_=np.hypot(*(w_-u))
+            if L_<.4: continue
+            e=(w_-u)/L_;o=np.array([e[1],-e[0]]);n_=max(1,int(round(L_/3)));t=np.linspace(0,1,n_+1);q=u+(w_-u)*t[:,None];mid=(q[1:]+q[:-1])/2
+            zz=gz(q[:,0]+o[0],q[:,1]+o[1]);d_,ci=wt_.query((u+w_)/2);tone=wc[ci] if d_<max(6,L_/2) else np.array([128,126,120.]);tone=np.clip(tone*1.05+8,40,235).astype(int)
+            hs=np.stack([pick(hh,mid+o*s_) for s_ in steps],1);pave=np.stack([~np.isin(pick(S,mid+o*s_),[0,1,2,3])&~pick(crown,mid+o*s_) for s_ in steps],1)
+            in_=(hs>2.9)&(hs<6.4)&pave;on=in_[:,1]&in_[:,2]&pave.any(1)
+            if n_>=3: on=nd.binary_closing(np.pad(on,2,mode='edge'))[2:-2]
+            level=np.where(on,np.median(np.where((hs>2.9)&(hs<6.4),hs,np.nan)[:,1:4],axis=1),np.nan);level=np.where(on&~np.isfinite(level),np.nanmedian(level) if np.isfinite(level).any() else 3.6,level)
+            # runs of one awning: same height, at least 3 m long
+            m=0
+            while m<n_:
+                if not on[m]: m+=1;continue
+                r=m
+                while r+1<n_ and on[r+1] and abs(level[r+1]-level[m:r+1].mean())<.7 and r-m<7: r+=1
+                if (r-m+1)*L_/n_<2.6: on[m:r+1]=False;m=r+1;continue
+                g0=float(max(zz[m:r+2]));top=float(np.clip(np.median(level[m:r+1]),3.3,5.2))+float(zz[m:r+2].mean());top=max(top,g0+3);dep=float(np.clip(np.median(in_[m:r+1].sum(1))*.6+.5,1.5,3.4))
+                while dep>1.2 and np.isin(pick(S,mid[m:r+1]+o*(dep+.4)),[1,2,3]).any(): dep-=.3
+                level[m:r+1]=top-.32;c=PAL[rng.integers(len(PAL))];c=(np.clip(c+rng.integers(-10,10),0,255)).tolist();x,y=q[m],q[r+1];X_,Y_=x+o*dep,y+o*dep;lo=top-.32
+                up=[[*x,top+.12],[*y,top+.12],[*X_,top],[*Y_,top]];un=[[*x,lo],[*y,lo],[*X_,lo],[*Y_,lo]];g_=[int(v*.45+82) for v in c]
+                quad(AP,AI,AK,up,[g_+[0]]*4);quad(AP,AI,AK,un,[[205,203,196,1]]*4);quad(AP,AI,AK,[un[2],un[3],up[2],up[3]],[c+[2]]*4)
+                quad(AP,AI,AK,[un[0],un[2],up[0],up[2]],[c+[3]]*4);quad(AP,AI,AK,[un[1],un[3],up[1],up[3]],[c+[3]]*4)
+                runs+=1;length+=(r-m+1)*L_/n_;m=r+1
+            for m in range(n_):
+                if on[m]: off=.05;foot=-.4;t0=t1=float(level[m])
+                else: off=-.4;foot=-.4;t0=zz[m]+4.3;t1=zz[m+1]+4.3
+                x,y=q[m]+o*off,q[m+1]+o*off;hgt=lambda v:int(np.clip(v*25,0,255))
+                quad(P,I,K,[[*x,zz[m]+foot],[*y,zz[m+1]+foot],[*x,t0],[*y,t1]],[[*tone,0],[*tone,0],[*tone,hgt(t0-zz[m]-foot)],[*tone,hgt(t1-zz[m+1]-foot)]])
+P=np.array(P)-[OX,OY,0];mesh(O+'fronts.bin',P,I,np.array(K,'u1'));AP=np.array(AP)-[OX,OY,0];mesh(O+'awnings.bin',AP,AI,np.array(AK,'u1'));print('awnings',runs,'metres',round(length))
 s_=10;xs=np.arange(500,3000+s_,s_);ys=np.arange(-1500,1000+s_,s_);X,Y=np.meshgrid(xs,ys);z=gz(X.ravel().astype(float),Y.ravel().astype(float))
 low=nd.minimum_filter(G,13);z=np.minimum(z,low[np.clip((Y.ravel()-Y0).astype(int),0,NY-1),np.clip((X.ravel()-X0).astype(int),0,NX-1)])-.35
 z=z-3*nd.binary_dilation(wt,iterations=14)[np.clip((Y.ravel()-Y0).astype(int),0,NY-1),np.clip((X.ravel()-X0).astype(int),0,NX-1)]  # never above the river

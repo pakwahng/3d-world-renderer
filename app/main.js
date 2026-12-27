@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { TileCity } from './tiles.js';
-import { Ground, Streets, loadRails, loadNewer, loadTrunks, loadBacking } from './street.js';
+import { Ground, Streets, loadRails, loadNewer, loadBacking } from './street.js';
+import { Trees } from './trees.js';
 import { Fly, Drive, Walk } from './modes.js';
 
 const $ = (id) => document.getElementById(id);
@@ -63,15 +64,42 @@ async function start() {
 
   const [index, ground, buildings] = await Promise.all([get('tiles.json'), Ground.load(base, city.ground), get('buildings.json')]);
   const tiles = new TileCity(renderer, scene, base, index, new Streets(base, index.street));
-  Promise.all([loadRails(base), loadNewer(base), loadTrunks(base), loadBacking(base)])
+  Promise.all([loadRails(base), loadNewer(base), loadBacking(base)])
     .then((parts) => { scene.add(...parts.flat()); dirty = 3; })
     .catch((e) => console.warn('Some street detail did not load', e));
 
+  Trees.load(base).then((trees) => {
+    scene.add(trees.group);
+    tiles.onFine = (names) => { trees.show(names); dirty = 3; };
+    tiles.onFine(tiles.fine || []);
+  }).catch((e) => console.warn('Trees did not load', e));
+
   const memory = (key, value) => { try { return value === undefined ? localStorage.getItem(key) : localStorage.setItem(key, value); } catch { return null; } };
+  // Keeps movement smooth by drawing fewer pixels, then less far-off detail, when frames run late.
+  const pace = {
+    scale: 1, late: 0, early: 0, average: 16, ceiling: 1, last: 0,
+    sharpest() { return Math.min(devicePixelRatio, tiles.quality < 1 ? 1.25 : 2); },
+    reset() { this.ceiling = 1; tiles.ease = 1; this.set(1); },
+    set(k) { this.scale = k; this.late = this.early = 0; renderer.setPixelRatio(this.sharpest() * k); },
+    // Only frames drawn back to back say anything about speed. Times are in milliseconds.
+    seen(now, following) {
+      const gap = Math.min(now - this.last, 250);
+      this.last = now;
+      if (!following || document.hidden) return;
+      this.average += (gap - this.average) * 0.08;
+      this.late = this.average > 25 ? this.late + gap : 0;
+      this.early = this.average < 17.6 ? this.early + gap : 0;
+      const floor = Math.max(0.5, 0.65 / this.sharpest());
+      if (this.late > 1200) {
+        if (this.scale > floor + 0.01) { this.ceiling = Math.max(this.scale - 0.12, floor); this.set(Math.max(this.scale * 0.82, floor)); resize(); }
+        else if (tiles.ease > 0.55) { tiles.ease -= 0.15; this.late = 0; }
+      } else if (this.early > 4000 && this.scale < this.ceiling - 0.01) { this.set(Math.min(this.scale * 1.1, this.ceiling)); resize(); }
+    },
+  };
   function setDetail(q) {
     tiles.quality = q;
     tiles.radius = 2600 + 1900 * Math.min(q, 1);
-    renderer.setPixelRatio(Math.min(devicePixelRatio, q < 1 ? 1.25 : 2));
+    pace.reset();
     resize();
     document.querySelectorAll('#detail button').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.q) === q)));
   }
@@ -125,6 +153,7 @@ async function start() {
     }
     glide = mode && !calm ? { ...from, t: 0 } : null;
     mode = next;
+    tiles.low = mode !== 'fly';
     document.body.dataset.mode = mode;
     document.querySelectorAll('#modes button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.set === mode)));
     $('speed').hidden = mode !== 'drive';
@@ -285,7 +314,7 @@ async function start() {
   glide = null;
 
   const need = 14;
-  let lastPose = new THREE.Matrix4(), then = performance.now(), ticks = 0, ready = false;
+  let lastPose = new THREE.Matrix4(), then = performance.now(), ticks = 0, ready = false, drew = false;
   function step(dt) {
     modes[mode].update(dt, input());
     if (glide) {
@@ -325,12 +354,14 @@ async function start() {
     if (!lastPose.equals(camera.matrixWorld) || tiles.changed || mode === 'drive') dirty = 3;
     lastPose.copy(camera.matrixWorld);
     tiles.changed = false;
-    if (dirty > 0) { dirty--; renderer.render(scene, camera); label(); }
+    const draw = dirty > 0;
+    if (draw) { dirty--; if (ready) pace.seen(now, drew); renderer.render(scene, camera); label(); }
+    drew = draw;
     if (glide && glide.restore) { camera.position.copy(glide.restore.p); camera.quaternion.copy(glide.restore.q); }
   }
   renderer.setAnimationLoop(frame);
   canvas.addEventListener('webglcontextlost', () => { renderer.setAnimationLoop(null); fail('The graphics card ran out of memory. Reload, then choose lower detail under About.'); });
-  window.city3d = { renderer, scene, camera, tiles, modes, ground, setMode, step, get mode() { return mode; }, frame };
+  window.city3d = { pace, renderer, scene, camera, tiles, modes, ground, setMode, step, get mode() { return mode; }, frame };
 }
 
 start().catch((error) => { console.error(error); fail('The city did not load. Check your connection, then reload.'); });

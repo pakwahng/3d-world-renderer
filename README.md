@@ -27,13 +27,17 @@ Links can open at a spot: `?mode=drive&at=x,z,heading`, in metres from the city 
 
 | Layer | Source | Licence |
 | --- | --- | --- |
-| Buildings, trees, terrain, river | City of Melbourne 3D Textured Mesh, May 2018 | CC BY 4.0 |
+| Buildings, terrain, river | City of Melbourne 3D Textured Mesh, May 2018 | CC BY 4.0 |
 | Road, footpath, kerb and laneway surfaces | City of Melbourne Road Segments with Surface Type | CC BY 4.0 |
-| Buildings finished after the scan, and walls you can't walk through | City of Melbourne 2023 Building Footprints | CC BY 4.0 |
-| Tree trunks | City of Melbourne Urban Forest | CC BY 4.0 |
+| Straight wall lines, shopfront and awning outlines, buildings finished after the scan, and walls you can't walk through | City of Melbourne 2023 Building Footprints | CC BY 4.0 |
+| Where each tree stands and what kind it is | City of Melbourne Urban Forest | CC BY 4.0 |
 | Street and building names, tram lines, water | OpenStreetMap contributors through Overture Maps, 2026-12-16 release | ODbL |
 
-The council data was cropped, compressed and combined. Within about 250 m of the viewer the scan's own road surface, with its frozen traffic, is replaced by the surveyed paving.
+The council data was cropped, compressed and combined. Within about 250 m of the viewer the scan's own road surface, with its frozen traffic, is replaced by the surveyed paving, and three more things change:
+
+- Walls that sagged in the scan are moved on to the surveyed wall lines (`tools/tidy.py`). Their pictures are still the scan's.
+- Trees are cleared from the scan and drawn again at their surveyed spots, at the height and spread the scan measured (`tools/trees.py`, `app/trees.js`). Trees planted since the scan are drawn small.
+- Awnings are drawn where the scan shows one (`tools/extras.py`). The shops under them, and the facades of towers finished after 2018, are invented, because no open data shows them.
 
 ## Rebuilding Melbourne's data
 
@@ -46,6 +50,8 @@ python tools/fetch_melbourne.py
 python tools/scan_heights.py
 python tools/ground.py
 python tools/street_surface.py
+python tools/trees.py
+python tools/newer.py
 python tools/bake_tiles.py
 python tools/extras.py
 python tools/index_city.py
