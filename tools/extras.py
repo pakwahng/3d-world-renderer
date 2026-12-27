@@ -30,7 +30,7 @@ for r in pq.read_table(W+'raw/water.parquet',columns=['geometry','class','subtyp
             D.polygon([tuple(z) for z in osm(np.array(p.exterior.coords))-[X0,Y0]],fill=1)
             for t in p.interiors: D.polygon([tuple(z) for z in osm(np.array(t.coords))-[X0,Y0]],fill=0)
 wt=np.array(im)>0
-bl=(B|wt)&~np.isin(S,[1,2,3,4,6]);bl|=~np.isfinite(H);bl=bl[y0-Y0:y0-Y0+h,x0-X0:x0-X0+w]
+bl=(B|wt)&~np.isin(S,[1,2,3,4,6]);bl|=nd.binary_opening(~np.isfinite(H),iterations=3);bl=nd.binary_opening(bl,iterations=1);bl=bl[y0-Y0:y0-Y0+h,x0-X0:x0-X0+w]
 open(O+'walls.bin','wb').write(gzip.compress(np.packbits(bl,axis=1,bitorder='little').tobytes(),9))
 print('ground',os.path.getsize(O+'ground.bin'),'walls',os.path.getsize(O+'walls.bin'))
 # 3 named streets and tram rails
@@ -133,5 +133,6 @@ for a in U.geoms:
 P=np.array(P)-[OX,OY,0];mesh(O+'fronts.bin',P,I)
 s_=10;xs=np.arange(500,3000+s_,s_);ys=np.arange(-1500,1000+s_,s_);X,Y=np.meshgrid(xs,ys);z=gz(X.ravel().astype(float),Y.ravel().astype(float))
 low=nd.minimum_filter(G,13);z=np.minimum(z,low[np.clip((Y.ravel()-Y0).astype(int),0,NY-1),np.clip((X.ravel()-X0).astype(int),0,NX-1)])-.35
+z=z-3*nd.binary_dilation(wt,iterations=14)[np.clip((Y.ravel()-Y0).astype(int),0,NY-1),np.clip((X.ravel()-X0).astype(int),0,NX-1)]  # never above the river
 nx=len(xs);i=(np.arange(len(ys)-1)[:,None]*nx+np.arange(nx-1)).ravel()
 mesh(O+'floor.bin',np.c_[X.ravel()-OX,Y.ravel()-OY,np.round(z,1)],np.c_[i,i+1,i+nx,i+nx,i+1,i+nx+1].ravel())

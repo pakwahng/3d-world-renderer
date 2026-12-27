@@ -54,7 +54,7 @@ async function start() {
   sky.renderOrder = -10;
   scene.add(sky);
   // Seen only past the edge of the scan.
-  const base0 = new THREE.Mesh(new THREE.CircleGeometry(14000, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x5f6660 }));
+  const base0 = new THREE.Mesh(new THREE.CircleGeometry(14000, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x93a0a4 }));
   base0.position.y = -9;
   scene.add(base0);
   const sun = new THREE.DirectionalLight(0xfff3df, 2.6);
@@ -303,7 +303,7 @@ async function start() {
     camera.updateMatrixWorld();
     const far = tiles.radius;
     scene.fog.near = far * 0.28 + above * 0.5;
-    scene.fog.far = far * 1.02 + above * 0.4;
+    scene.fog.far = far * 0.9 + above * 0.4;
   }
   function frame(now) {
     const dt = Math.min(0.05, (now - then) / 1000);
