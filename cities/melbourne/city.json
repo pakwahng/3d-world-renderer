@@ -1,0 +1,194 @@
+{
+ "name": "Melbourne",
+ "region": "Victoria, Australia",
+ "ground": {
+  "west": -2000,
+  "south": -1750,
+  "width": 4000,
+  "height": 3500,
+  "step": 2,
+  "streets": [
+   -1490,
+   -1240,
+   990,
+   1240
+  ]
+ },
+ "start": {
+  "name": "The city from the river",
+  "x": -78,
+  "z": 100,
+  "from": 165,
+  "back": 950,
+  "high": 430,
+  "up": 60,
+  "street": [
+   148,
+   384,
+   340
+  ]
+ },
+ "places": [
+  {
+   "name": "The city from the river",
+   "x": -78,
+   "z": 100,
+   "from": 165,
+   "back": 950,
+   "high": 430,
+   "up": 60,
+   "street": [
+    148,
+    384,
+    340
+   ]
+  },
+  {
+   "name": "Flinders Street Station",
+   "x": 41,
+   "z": 331,
+   "from": 130,
+   "back": 230,
+   "high": 110,
+   "up": 15,
+   "street": [
+    18,
+    270,
+    100
+   ]
+  },
+  {
+   "name": "Federation Square",
+   "x": 225,
+   "z": 304,
+   "from": 200,
+   "back": 240,
+   "high": 130,
+   "up": 10,
+   "street": [
+    197,
+    227,
+    250
+   ]
+  },
+  {
+   "name": "Arts Centre spire",
+   "x": 190,
+   "z": 683,
+   "from": 60,
+   "back": 330,
+   "high": 150,
+   "up": 50,
+   "street": [
+    251,
+    681,
+    340
+   ]
+  },
+  {
+   "name": "Eureka Tower",
+   "x": -153,
+   "z": 723,
+   "from": 50,
+   "back": 520,
+   "high": 260,
+   "up": 150
+  },
+  {
+   "name": "Bourke Street Mall",
+   "x": -216,
+   "z": -141,
+   "from": 110,
+   "back": 260,
+   "high": 150,
+   "up": 10,
+   "street": [
+    -190,
+    -147,
+    70
+   ]
+  },
+  {
+   "name": "State Library Victoria",
+   "x": -120,
+   "z": -587,
+   "from": 245,
+   "back": 210,
+   "high": 100,
+   "up": 10,
+   "street": [
+    -225,
+    -563,
+    340
+   ]
+  },
+  {
+   "name": "Queen Victoria Market",
+   "x": -874,
+   "z": -860,
+   "from": 170,
+   "back": 420,
+   "high": 230,
+   "up": 0
+  },
+  {
+   "name": "Parliament House",
+   "x": 623,
+   "z": -459,
+   "from": 250,
+   "back": 230,
+   "high": 100,
+   "up": 10,
+   "street": [
+    482,
+    -445,
+    70
+   ]
+  },
+  {
+   "name": "Royal Exhibition Building",
+   "x": 440,
+   "z": -1166,
+   "from": 180,
+   "back": 260,
+   "high": 110,
+   "up": 15
+  },
+  {
+   "name": "Melbourne Cricket Ground",
+   "x": 1507,
+   "z": 510,
+   "from": 240,
+   "back": 420,
+   "high": 230,
+   "up": 10
+  },
+  {
+   "name": "Shrine of Remembrance",
+   "x": 652,
+   "z": 1694,
+   "from": 350,
+   "back": 300,
+   "high": 120,
+   "up": 10
+  },
+  {
+   "name": "Southern Cross Station",
+   "x": -1217,
+   "z": 380,
+   "from": 130,
+   "back": 380,
+   "high": 210,
+   "up": 10
+  },
+  {
+   "name": "Docklands Stadium",
+   "x": -1662,
+   "z": 190,
+   "from": 150,
+   "back": 430,
+   "high": 230,
+   "up": 15
+  }
+ ]
+}
