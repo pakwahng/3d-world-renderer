@@ -7,16 +7,18 @@ O=W+'data/drawn/';os.makedirs(O,exist_ok=True);OX,OY=2000,-250
 ANG=np.radians(21.4);CU,SU=np.cos(ANG),np.sin(ANG)
 uv=lambda p:np.c_[(p[:,0]-OX)*CU+(p[:,1]-OY)*SU,-(p[:,0]-OX)*SU+(p[:,1]-OY)*CU]
 xy=lambda u,v:(u*CU-v*SU,u*SU+v*CU)
-AT=dict(FL=-269.9,FN=-159.3,CO=-47.7,SW=-4.7,EL=-241.8,LC=72.6,BO=188.7,RU=230.4,QU=-467.7)
+AT=dict(FL=-269.9,FN=-159.3,CO=-47.7,SW=-4.7,EL=-241.8,LC=72.6,BO=188.7,RU=230.4,QU=-467.7,LB=304.7,LO=416.0)
 # drawn by hand in landmarks.js, so left out of the plain buildings
 LANDMARK={'9362':'cathedral','4817':'station',**{k:'square' for k in('6667','5928','5929','6359','6815','2338')}}
-# single parts drawn by hand: the GPO clock tower and St Michael's bell tower (structure, top height)
-TOWER={('3516',62.8),('8450',59.5)}
+# single parts drawn by hand: the GPO clock tower, St Michael's bell tower and the Women's Centre towers (structure, top height)
+TOWER={('3516',62.8),('8450',59.5),('7900',45.5),('7900',42.5),('7900',44.5)}
+# roofs that lean out over the street, and the height their edge starts from
+HANG={('5653',52.7):48,('5653',48.6):48}
 def write(name,b): open(O+name,'wb').write(gzip.compress(b,9));print(name,os.path.getsize(O+name))
 def main():
     g=np.load(W+'ground.npz');G=g['G'];col=np.load(W+'colours.npz');R=parts();n=len(R)
     gh=lambda x,y:G[np.clip((np.asarray(y)-Y0).astype(int),0,NY-1),np.clip((np.asarray(x)-X0).astype(int),0,NX-1)]
-    sid=[r[3] for r in R];mid=np.array([r[0][0].mean(0) for r in R]);mu=uv(mid);near=(np.abs(mu[:,0]+105)<435)&(np.abs(mu[:,1]+70)<410);core={sid[i] for i in np.nonzero(near)[0]};own={i:k[-4:] for i,k in enumerate(sid) if k in core}
+    sid=[r[3] for r in R];mid=np.array([r[0][0].mean(0) for r in R]);mu=uv(mid);near=(np.abs(mu[:,0]+105)<435)&(np.abs(mu[:,1]-10)<490);core={sid[i] for i in np.nonzero(near)[0]};own={i:k[-4:] for i,k in enumerate(sid) if k in core}
     skip={i for i in range(n) if own.get(i) in LANDMARK or R[i][4]!='Structure' or (own.get(i),round(float(R[i][2] or 0),1)) in TOWER and R[i][1]>=28}
     # height of the tallest thing on every half metre
     im=Image.new('I',(NX*2,NY*2),0);d=ImageDraw.Draw(im)
@@ -60,7 +62,7 @@ def main():
                         a_,b_=u+(w-u)*c0/m,u+(w-u)*c1/m;t=np.linspace(.08,.92,max(2,min(12,int((c1-c0)*L/m/3)+1)))[:,None];p=a_+(b_-a_)*t+o*.9
                         near=top(p[:,0],p[:,1]);gl=gh(p[:,0],p[:,1]);lo=np.where(near>0,(near-1000)/10,gl-1.).min()
                         if lo>=eave-.25: continue
-                        lo=max(lo,float(gl.min())-1.);Q.append((*a_,*b_,lo,eave,gr,s,1 if (near>0).mean()>.5 else 0))
+                        lo=max(lo,float(gl.min())-1.,HANG.get((own.get(i),round(z,1)),-99));Q.append((*a_,*b_,lo,eave,gr,s,1 if (near>0).mean()>.5 else 0))
     for s in range(len(sids)):
         i=int(np.argmax(si==s));wc=col['wall'][i];gc=col['glass'][i]
         wc=wc if wc.sum()>90 else PAL[(s*31)%len(PAL)].astype(float);gc=gc if gc.sum()>30 else np.array([70,80,88.])

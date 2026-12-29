@@ -220,6 +220,18 @@ const DRAW = {
     for (let k = 0; k <= r; k++) b.box(0, W, Math.max(y0, y0 + h * k - 0.09), Math.min(y1, y0 + h * k + 0.09), 0, 0.16, mc);
     for (let k = 0; k <= n; k++) { const x = Math.min(W - 0.07, Math.max(0.07, W * k / n)), f = o.fin || 0.12; b.box(x - 0.07 - f * 0.25, x + 0.07 + f * 0.25, y0, y1, 0, 0.12 + f, o.accent && k % 5 === 2 ? o.accent : mc); }
   },
+  // a harlequin skin of coloured panels
+  dia(b, W, y0, y1, o) {
+    const { n, r, cs } = o, w = W / n, h = (y1 - y0) / r;
+    b.box(0, W, y0, y1, 0, 0.1, cs[1]);
+    for (let i = 0; i <= n; i++) for (let j = 0; j <= r * 2; j++) {
+      const x = i * w + (j % 2 ? w / 2 : 0), y = y0 + j * h / 2, c = cs[(i * 3 + j * 2 + (next() < 0.25 ? 1 : 0)) % cs.length];
+      const X = (v) => Math.min(W, Math.max(0, v)), Y = (v) => Math.min(y1, Math.max(y0, v));
+      if (x - w / 2 >= W) continue;
+      const pts = [[X(x - w / 2), Y(y)], [X(x), Y(y - h / 2)], [X(x + w / 2), Y(y)], [X(x), Y(y + h / 2)]].filter((p, k, a) => { const q = a[(k + 3) % 4]; return Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]) > 0.01; });
+      if (pts.length > 2) b.slab(pts, 0, 0.16 + (i + j) % 2 * 0.05, c, false);
+    }
+  },
   bal(b, W, y0, y1, o, wall) {
     const c = o.c || wall, n = Math.max(6, Math.round(W / 0.55)), h = y1 - y0;
     b.box(0, W, y0, y0 + h * 0.2, 0, D, c); b.box(0, W, y1 - h * 0.22, y1, 0, D + 0.08, c);
