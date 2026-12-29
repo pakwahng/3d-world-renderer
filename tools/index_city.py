@@ -13,5 +13,8 @@ for n,la,lo,f,b,h,u in P: x,z=at(la,lo); pl.append(dict(name=n,x=x,z=z,**{'from'
 street={'Flinders Street Station':(-37.81755,144.96655,100),'Federation Square':(-37.8172,144.9686,250),'Bourke Street Mall':(-37.81375,144.9643,70),'State Library Victoria':(-37.81008,144.96424,69),'Parliament House':(-37.8112,144.9720,70),'The city from the river':(-37.8186,144.9680,340),'Arts Centre spire':(-37.8213,144.9691,340)}
 for p in pl:
     if p['name'] in street: a=street[p['name']];p['street']=[*at(*a[:2]),a[2]]
-json.dump(dict(name='Melbourne',region='Victoria, Australia',ground=dict(west=-2000,south=-1750,width=4000,height=3500,step=2,streets=[-1490,-1240,990,1240]),start=pl[0],places=pl),open(D+'city.json','w'),indent=1)
+# places and settings for the suburbs are kept from the file as it stands
+old=json.load(open(D+'city.json')) if os.path.exists(D+'city.json') else {}
+pl+=[p for p in old.get('places',[]) if p['name'] not in {q['name'] for q in pl}]
+json.dump(dict(suburbs=old.get('suburbs'),name='Melbourne',region='Victoria, Australia',ground=dict(west=-2000,south=-1750,width=4000,height=3500,step=2,streets=[-1490,-1240,990,1240]),start=pl[0],places=pl),open(D+'city.json','w'),indent=1)
 print(sum(os.path.getsize(p) for p in glob.glob(D+'**/*',recursive=True) if os.path.isfile(p))/1e6,'MB')

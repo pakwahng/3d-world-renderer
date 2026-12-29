@@ -1,0 +1,97 @@
+"""Suburbs, step 1. One height grid for everything outside the surveyed centre, 25 m between points.
+
+The satellite height model sees roofs and treetops, so it is opened (small humps removed) and then
+pulled onto the ground levels the council measured at each building. World metres: x east, y north,
+from the city's centre. Usage: python tools/suburbs_land.py [radius in metres]
+"""
+from common import *
+import gzip, struct, sys, shapely, tifffile, pyarrow.parquet as pq
+from PIL import Image, ImageDraw
+from scipy import ndimage as nd
+
+STEP = 25
+OX, OY = 2000, -250
+PAVED = (-1500, -1250, 1000, 1250)          # drawn street by street already: left, bottom, right, top
+CITY = 'cities/melbourne/'
+RAW = W + 'suburbs/'
+world = lambda lonlat: ll2m(np.asarray(lonlat)[:, :2]) - [OX, OY]
+radius = lambda: float(sys.argv[1]) if len(sys.argv) > 1 else 5000.
+
+
+def unzip(path):
+    b = open(path, 'rb').read()
+    return gzip.decompress(b) if b[:2] == b'\x1f\x8b' else b
+
+
+def sample(grid, x0, y0, step, x, y):
+    fx = np.clip((np.asarray(x) - x0) / step, 0, grid.shape[1] - 1.001); fy = np.clip((np.asarray(y) - y0) / step, 0, grid.shape[0] - 1.001)
+    i, j = fx.astype(int), fy.astype(int); u, v = fx - i, fy - j
+    return (grid[j, i] * (1 - u) + grid[j, i + 1] * u) * (1 - v) + (grid[j + 1, i] * (1 - u) + grid[j + 1, i + 1] * u) * v
+
+
+def water_shapes():
+    out = []
+    for r in pq.read_table(RAW + 'water.parquet', columns=['geometry', 'class', 'subtype']).to_pylist():
+        if r['class'] in ('swimming_pool', 'fountain', 'bay', 'strait', 'cape', 'wastewater') and r['class'] != 'wastewater': continue
+        for p in getattr(shapely.from_wkb(r['geometry']), 'geoms', [shapely.from_wkb(r['geometry'])]):
+            if p.geom_type == 'Polygon': out.append(p)
+    return out
+
+
+def main():
+    half = int(np.ceil(radius() / 1000) + 1) * 1000
+    n = 2 * half // STEP + 1; ax = np.arange(n) * STEP - half; X, Y = np.meshgrid(ax, ax)
+    back = Transformer.from_crs(28355, 4326, always_xy=True)
+    lon, lat = back.transform(X + 319000 + OX, Y + 5813000 + OY)
+    tif = np.vstack([tifffile.imread(RAW + 'cop.tif'), tifffile.imread(RAW + 'cop39.tif')]).astype('f4')
+    r, c = (-37 - lat) * 3600 - .5, (lon - 144) * 3600 - .5
+    top = nd.map_coordinates(tif, [r, c], order=1)                        # roofs and treetops
+    low = nd.gaussian_filter(nd.grey_opening(nd.median_filter(top, 3), size=(9, 9)), 2.5)
+    # water first, so banks do not pull levels about
+    wet = Image.new('L', (n, n), 0); d = ImageDraw.Draw(wet); lakes = []
+    window = shapely.box(-half, -half, half, half)
+    for p in water_shapes():
+        q = shapely.Polygon(world(p.exterior.coords), [world(h.coords) for h in p.interiors]).buffer(0).intersection(window)
+        for a in getattr(q, 'geoms', [q]):
+            if a.geom_type != 'Polygon' or a.area < 1500: continue
+            im = Image.new('L', (n, n), 0); e = ImageDraw.Draw(im); e.polygon([tuple(v) for v in (np.array(a.exterior.coords) + half) / STEP], fill=1)
+            for h in a.interiors: e.polygon([tuple(v) for v in (np.array(h.coords) + half) / STEP], fill=0)
+            m = np.array(im) > 0
+            if m.any(): lakes.append(m)
+    # ground the council measured
+    f = json.load(open(RAW + 'fp.geojson'))['features']
+    at = np.array([[q['properties']['geo_point_2d']['lon'], q['properties']['geo_point_2d']['lat']] for q in f if q['properties']['footprint_type'] == 'Structure'])
+    lev = np.array([q['properties']['structure_min_elevation'] or np.nan for q in f if q['properties']['footprint_type'] == 'Structure'], float)
+    p = world(at); ok = np.isfinite(lev) & (np.abs(p) < half - 50).all(1); p, lev = p[ok], lev[ok]
+    res = lev - sample(low, -half, -half, STEP, p[:, 0], p[:, 1]); ok = np.abs(res - np.median(res)) < 9; p, res = p[ok], res[ok]
+    print('council ground minus opened satellite model, m:', np.percentile(res, [5, 50, 95]).round(2))
+    ij = np.round((p + half) / STEP).astype(int); s = np.zeros((n, n)); k = np.zeros((n, n)); np.add.at(s, (ij[:, 1], ij[:, 0]), res); np.add.at(k, (ij[:, 1], ij[:, 0]), 1)
+    add = np.full((n, n), np.median(res)); trust = 0.05
+    for sig in (40, 12, 4, 1.6):
+        a, b = nd.gaussian_filter(s, sig), nd.gaussian_filter(k, sig); w = b / (b + trust / sig ** 2 * 2); add = add * (1 - w) + w * a / np.maximum(b, 1e-12)
+    T = low + add
+    left = np.abs(lev[ok] - sample(T, -half, -half, STEP, p[:, 0], p[:, 1])); print('left over after fitting, median and 95th:', np.percentile(left, [50, 95]).round(2))
+    # inside the drawn city use its own ground, unless a roof was mistaken for a hill there
+    info = json.load(open(CITY + 'city.json'))['ground']; cols, rows = info['width'] // info['step'], info['height'] // info['step']
+    G = np.cumsum(np.frombuffer(unzip(CITY + 'ground.bin'), '<i2').reshape(rows, cols), 1, dtype='i2') / 20
+    inside = (X > info['west'] + 5) & (X < info['west'] + info['width'] - 5) & (Y > info['south'] + 5) & (Y < info['south'] + info['height'] - 5)
+    C = sample(G, info['west'] + 1, info['south'] + 1, info['step'], X, Y)
+    paved = (X >= PAVED[0]) & (X <= PAVED[2]) & (Y >= PAVED[1]) & (Y <= PAVED[3])
+    good = paved | (inside & (np.abs(C - T) < 4)); hold = nd.distance_transform_edt(good | ~inside) > 0
+    w = np.clip(nd.gaussian_filter((good & ~nd.binary_dilation(hold & ~paved, iterations=2)).astype(float), 1.5) * 2 - 1, 0, 1); w[paved] = 1
+    ring = nd.distance_transform_edt(~paved); w = np.where(ring <= 1.5, np.maximum(w, 1), w)
+    T = T * (1 - w) + C * w
+    # flat water, with the bank's level carried across for bridges to start from
+    dry = np.ones((n, n), bool)
+    for m in lakes: dry &= ~m
+    ix = nd.distance_transform_edt(~dry, return_distances=False, return_indices=True); banks = nd.gaussian_filter(np.where(dry, T, T[tuple(ix)]), 1.5); banks = np.where(dry, T, banks)
+    for m in sorted(lakes, key=lambda m: -m.sum()):
+        z = np.percentile(T[m], 20); z = 0.3 if z < 2.2 else z; T[m & ~paved] = z
+    print('heights', T.min().round(1), T.max().round(1), 'grid', n)
+    np.savez(RAW + 'land.npz', T=T.astype('f4'), banks=banks.astype('f4'), top=top.astype('f4'), half=half)
+    os.makedirs(CITY + 'suburbs', exist_ok=True)
+    q = np.round(T * 20).astype('<i2'); open(CITY + 'suburbs/land.bin', 'wb').write(gzip.compress(struct.pack('<II', n, STEP) + np.diff(q, axis=1, prepend=q[:, :1] * 0).astype('<i2').tobytes(), 9))
+    v = np.clip((T + 2) * 4, 0, 255).astype('u1'); Image.fromarray(v[::-1]).save(RAW + 'land.png')
+
+
+if __name__ == '__main__': main()

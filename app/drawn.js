@@ -19,7 +19,7 @@ const HELP = /* glsl */`
   }`;
 
 // Lambert shading with our own colour and mirror worked out per pixel.
-function lit({ vertex = '', vars = '', carry = '', place, turn, body, settings = {} }) {
+export function lit({ vertex = '', vars = '', carry = '', place, turn, body, settings = {} }) {
   const m = new THREE.MeshLambertMaterial(settings);
   const patch = (shader, full) => {
     shader.vertexShader = shader.vertexShader.replace('void main() {', `${vertex}\n${full ? `varying vec3 vWorld; varying vec3 vFace; ${vars}` : ''}\nvoid main() {`);
@@ -44,7 +44,7 @@ function lit({ vertex = '', vars = '', carry = '', place, turn, body, settings =
 }
 
 // ---- the city's plain walls: one instance per wall ----
-const WALLS = () => lit({
+export const WALLS = () => lit({
   vertex: 'attribute vec4 ends; attribute vec3 span; attribute vec4 paint; attribute vec4 tint; attribute vec2 about;',
   vars: 'varying vec2 vPlan; flat varying vec2 vSize; flat varying vec4 vPaint; flat varying vec4 vTint; flat varying vec2 vAbout;',
   turn: 'vec2 run = normalize(ends.zw - ends.xy); vec3 objectNormal = vec3(run.y, 0.0, run.x);',
@@ -129,7 +129,7 @@ const PANES = () => lit({
     shine *= 1.0 - bars;`,
 });
 
-const NOISE = /* glsl */`
+export const NOISE = /* glsl */`
   float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + 1.0), f.x), f.y); }
   vec2 slabs(vec2 p, vec2 size, float joint) {
     vec2 q = p / size; q.x += 0.5 * mod(floor(q.y), 2.0);
@@ -155,12 +155,15 @@ const PAVING = () => lit({
     else c = vec3(0.44, 0.56, 0.32) + broad * 0.05;
     diffuseColor.rgb = c * c;`,
 });
-const inject = (made, extra) => { const old = made.material.onBeforeCompile; made.material.onBeforeCompile = (s) => { old(s); s.fragmentShader = s.fragmentShader.replace('void main() {', `${extra}\nvoid main() {`); }; return made; };
+export const inject = (made, extra) => { const old = made.material.onBeforeCompile; made.material.onBeforeCompile = (s) => { old(s); s.fragmentShader = s.fragmentShader.replace('void main() {', `${extra}\nvoid main() {`); }; return made; };
 
 const CELL = 500;
+const CHUNK = 120;
 
 export class DrawnCity {
-  constructor(renderer, scene, base, info, low, land) {
+  constructor(renderer, scene, base, info, low, land, suburbs) {
+    this.paved = suburbs && suburbs.hole;
+    this.keep = new Set(suburbs && suburbs.bridges);
     this.land = land;
     Object.assign(this, { renderer, scene, base, low: true, quality: 1, ease: 1, radius: 4500, changed: false, busy: true, loadedRoots: 0 });
     this.group = new THREE.Group();
@@ -251,7 +254,7 @@ export class DrawnCity {
     for (let r = 0; r < ny; r++) for (let c = 0; c < nx; c++) {
       const k = r * nx + c;
       pos.set([x0 + c * 10, z[k] / 20, -(y0 + r * 10)], k * 3); uv.set([c / (nx - 1), r / (ny - 1)], k * 2);
-      if (r && c) index.push(k - nx - 1, k - nx, k, k - nx - 1, k, k - 1);
+      if (r && c && this.shown(x0 + c * 10 - 5, y0 + r * 10 - 5)) index.push(k - nx - 1, k - nx, k, k - nx - 1, k, k - 1);
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(index); g.computeVertexNormals();
@@ -268,25 +271,30 @@ export class DrawnCity {
     this.add(new THREE.Mesh(simpleMesh(water), wet), false);
   }
 
+  // The ground is drawn here only where the suburbs leave a gap for it.
+  shown(x, y) { const p = this.paved; return !p || (x > p[0] && x < p[2] && y > p[1] && y < p[3]); }
+
   async fronts(at) {
     const [{ fronts, marks: shapes, grid }, marks] = await Promise.all([fetch(`${at}fronts.json`).then((r) => r.json()), import(new URL(`${this.base}landmarks.js`, document.baseURI)).catch((e) => { console.warn('Landmarks did not load', e); return null; })]);
     const chunks = new Map();
     const pair = (x, y) => {
-      const k = `${Math.floor(x / 120)}_${Math.floor(y / 120)}`;
+      const k = `${Math.floor(x / CHUNK)}_${Math.floor(y / CHUNK)}`;
       if (!chunks.has(k)) chunks.set(k, [new Solid(), new Solid(GLASS)]);
       return chunks.get(k);
     };
     const paint = new Solid();
-    let then = performance.now();
-    for (let n = 0; n < fronts.length; n++) {
-      const f = fronts[n];
-      drawFront(...pair((f.p[0] + f.q[0]) / 2, (f.p[1] + f.q[1]) / 2), f, n);
-      if (performance.now() - then > 30) { await new Promise((r) => setTimeout(r)); then = performance.now(); }
-    }
+    // Street fronts are built by the block as someone comes near, and let go again. Behind each one is a plain wall.
+    this.plots = new Map();
+    fronts.forEach((f, n) => {
+      const x = Math.floor((f.p[0] + f.q[0]) / 2 / CHUNK), y = Math.floor((f.p[1] + f.q[1]) / 2 / CHUNK), k = `${x}_${y}`;
+      if (!this.plots.has(k)) this.plots.set(k, { x: (x + 0.5) * CHUNK, z: -(y + 0.5) * CHUNK, list: [], meshes: null });
+      this.plots.get(k).list.push([f, n]);
+    });
     if (marks) marks.build({ pair, shapes, paint, land: this.land, grid: grid * Math.PI / 180 });
     const stone = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), panes = PANES().material;
     panes.side = THREE.DoubleSide;
-    if (!paint.empty) this.add(new THREE.Mesh(paint.geometry(), new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })), false);
+    this.stone = stone; this.panes = panes;
+    if (!paint.empty) this.marks = this.add(new THREE.Mesh(paint.geometry(), new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })), false);
     this.detail = [];
     for (const [solid, glass] of chunks.values()) for (const [s, m] of [[solid, stone], [glass, panes]]) {
       if (s.empty) continue;
@@ -294,6 +302,31 @@ export class DrawnCity {
       mesh.geometry.computeBoundingSphere();
       this.detail.push(mesh);
     }
+    this.nearAt = null;
+  }
+
+  plot(p) {
+    const solid = new Solid(), glass = new Solid(GLASS);
+    for (const [f, n] of p.list) drawFront(solid, glass, f, n);
+    p.meshes = [];
+    for (const [s, m] of [[solid, this.stone], [glass, this.panes]]) {
+      if (s.empty) continue;
+      const mesh = this.add(new THREE.Mesh(s.geometry(), m), m === this.stone);
+      mesh.geometry.computeBoundingSphere();
+      p.meshes.push(mesh);
+    }
+    this.changed = true;
+  }
+
+  // Which blocks deserve their real fronts from here. Work is spread over frames.
+  plots_(p) {
+    const reach = (this.low ? 900 : 1300) * this.ease * Math.min(this.quality, 1.4), todo = [];
+    for (const q of this.plots.values()) {
+      const d = Math.hypot(q.x - p.x, q.z - p.z, Math.max(p.y - 60, 0));
+      if (d < reach && !q.meshes) todo.push([d, q]);
+      else if (d > reach * 1.35 && q.meshes) { for (const m of q.meshes) { m.geometry.dispose(); this.group.remove(m); } q.meshes = null; this.changed = true; }
+    }
+    this.todo = todo.sort((a, b) => a[0] - b[0]).map((t) => t[1]);
   }
 
   awnings(buf) {
@@ -305,7 +338,7 @@ export class DrawnCity {
         if (vPart > 0.5 && vPart < 1.5) { vec2 q = abs(fract(vWorld.xz / 1.9) - 0.5) * 1.9; c = c * 0.7 + 0.08; float l = smoothstep(0.16, 0.10, length(q)); mirror = vec3(1.0, 0.93, 0.75); shine = l * 0.8; }
         diffuseColor.rgb = c;`,
     });
-    this.add(new THREE.Mesh(g, material));
+    this.shades = this.add(new THREE.Mesh(g, material));
   }
 
   // Paving close by, and one shadow map that follows the camera.
@@ -315,15 +348,25 @@ export class DrawnCity {
       this.nearAt = p.clone(); this.nearLow = this.low; this.nearHow = this.quality * this.ease;
       const order = [];
       for (const key of this.streets.cells) {
-        const [x, y] = this.streets.corner(key), d = Math.hypot(Math.max(x - p.x, 0, p.x - x - 125), Math.max(y + p.z, 0, -p.z - y - 125));
+        // bridges are part of the view from anywhere
+        const [x, y] = this.streets.corner(key), d = this.keep.has(key) ? 0 : Math.hypot(Math.max(x - p.x, 0, p.x - x - 125), Math.max(y + p.z, 0, -p.z - y - 125));
         const mesh = this.cells.get(key);
         if (mesh && mesh !== 1) mesh.visible = d < near;
         if (!mesh && d < near) order.push([d, key]);
         if (mesh && mesh !== 1 && d > near * 2.5) { mesh.geometry.dispose(); this.group.remove(mesh); this.cells.delete(key); }
       }
       this.queue = order.sort((a, b) => a[0] - b[0]).map((o) => o[1]);
-      if (this.trees) { this.trees.show(p, (this.low ? 240 : 300) * this.ease * Math.min(this.quality, 1.4), this.radius); this.changed = true; }
+      if (this.trees) { this.trees.show(p, (this.low ? 240 : 300) * this.ease * Math.min(this.quality, 1.4), 2800 * this.ease); this.changed = true; }
       this.treesAt = this.trees;
+      if (this.plots) this.plots_(p);
+      // small things that no one can make out from the suburbs
+      const far = Math.hypot(Math.max(Math.abs(p.x + 250) - 1250, 0), Math.max(Math.abs(p.z) - 1250, 0), p.y * 0.5) > 1100;
+      for (const m of [this.marks, this.shades, this.rails]) if (m && m.visible === far) { m.visible = !far; this.changed = true; }
+    }
+    if (this.todo && this.todo.length) {
+      const until = performance.now() + (this.fresh ? 9 : 40);
+      while (this.todo.length && performance.now() < until) this.plot(this.todo.shift());
+      if (!this.todo.length) { this.fresh = true; this.shadowAt = null; }
     }
     if (this.trees && !this.treesAt) this.nearAt = null;
     this.running ||= 0;
@@ -333,7 +376,7 @@ export class DrawnCity {
       this.cells.set(key, 1); this.running++;
       this.streets.load(key).then((m) => { if (m) { this.add(m, false); this.cells.set(key, m); this.changed = true; } }).catch(() => this.cells.delete(key)).finally(() => { this.running--; });
     }
-    this.busy = !this.done || this.running > 0 || this.queue.length > 0;
+    this.busy = !this.done || this.running > 0 || this.queue.length > 0 || !!(this.todo && this.todo.length);
     this.shade(camera);
   }
 

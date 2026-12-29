@@ -15,7 +15,8 @@ export class Fly {
     c.dampingFactor = 0.08;
     c.zoomToCursor = true;
     c.minDistance = 30;
-    c.maxDistance = 4200;
+    c.maxDistance = 9000;
+    this.reach = 3500;
     c.maxPolarAngle = 1.5;
     c.zoomSpeed = 1.4;
     c.enabled = false;
@@ -41,7 +42,7 @@ export class Fly {
       controls.target.add(move);
     }
     const t = controls.target;
-    const x = clamp(t.x, -3500, 3500), z = clamp(t.z, -3500, 3500);
+    const far = this.reach / Math.max(Math.hypot(t.x, t.z), this.reach), x = t.x * far, z = t.z * far;
     camera.position.x += x - t.x; camera.position.z += z - t.z;
     t.x = x; t.z = z;
     if (this.ground.inside(t.x, t.z)) t.y += (this.ground.heightAt(t.x, t.z) - t.y) * ease(4, dt);
@@ -128,8 +129,9 @@ export class Drive {
     this.heading = h;
     // Keep left.
     const x = road.x - Math.cos(h) * 1.4, z = road.z - Math.sin(h) * 1.4;
+    this.car.position.y = this.ground.heightAt(road.x, road.z);
     const ok = !this.hits(x, z, h);
-    this.car.position.set(ok ? x : road.x, 0, ok ? z : road.z);
+    this.car.position.set(ok ? x : road.x, this.car.position.y, ok ? z : road.z);
     this.speed = 0;
     this.settle(1);
     this.follow(1);
@@ -140,7 +142,7 @@ export class Drive {
   hits(x, z, h) {
     const sx = Math.sin(h), cz = -Math.cos(h);
     for (const along of [2.1, 0.7, -0.7, -2.1]) for (const side of [-0.8, 0.8]) {
-      if (this.ground.blocked(x + sx * along - cz * side, z + cz * along + sx * side)) return along > 0 ? 1 : -1;
+      if (this.ground.blocked(x + sx * along - cz * side, z + cz * along + sx * side, this.car.position.y + 0.3)) return along > 0 ? 1 : -1;
     }
     return 0;
   }
@@ -184,7 +186,7 @@ export class Drive {
 
   settle(k) {
     const { car, ground } = this, p = car.position, s = Math.sin(this.heading), c = -Math.cos(this.heading);
-    const at = (f, r) => ground.heightAt(p.x + s * f - c * r, p.z + c * f + s * r);
+    const at = (f, r) => ground.heightAt(p.x + s * f - c * r, p.z + c * f + s * r, p.y);
     const front = (at(1.4, -0.8) + at(1.4, 0.8)) / 2, back = (at(-1.4, -0.8) + at(-1.4, 0.8)) / 2;
     const left = (at(1.4, -0.8) + at(-1.4, -0.8)) / 2, right = (at(1.4, 0.8) + at(-1.4, 0.8)) / 2;
     p.y += ((front + back) / 2 + 0.03 - p.y) * k;
@@ -204,9 +206,9 @@ export class Drive {
       this.look.set(p.x + hs * 20, p.y + 1.1 + Math.sin(car.rotation.x) * 20, p.z + hc * 20);
     } else {
       let back = 7.2;
-      while (back > 3 && ground.blocked(p.x - s * back, p.z - c * back)) back -= 0.4;
+      while (back > 3 && ground.blocked(p.x - s * back, p.z - c * back, p.y + 0.3)) back -= 0.4;
       const ex = p.x - s * back, ez = p.z - c * back;
-      const ey = Math.max(p.y + 2.5, ground.heightAt(ex, ez) + 1.3);
+      const ey = Math.max(p.y + 2.5, ground.heightAt(ex, ez, p.y + 0.5) + 1.3);
       this.eye.set(ex, k === 1 ? ey : this.eye.y + (ey - this.eye.y) * k, ez);
       this.look.set(p.x + s * 6, p.y + 1.3, p.z + c * 6);
     }
@@ -228,6 +230,7 @@ export class Walk {
 
   enter(spot) {
     this.heading = spot.heading ?? 0;
+    this.y = undefined;
     // Landing off-street usually means a rooftop or a building site, so start from the nearest street.
     const lanes = (r) => r.d + (r.kind === 'service' ? 40 : 0);
     const [road] = this.ground.nearRoads(spot.x, spot.z, 90).filter((r) => !this.ground.blocked(r.x, r.z)).sort((p, q) => lanes(p) - lanes(q));
@@ -254,8 +257,8 @@ export class Walk {
   leave() {}
 
   hits(x, z) {
-    const g = this.ground, r = 0.45;
-    return g.blocked(x + r, z) || g.blocked(x - r, z) || g.blocked(x, z + r) || g.blocked(x, z - r);
+    const g = this.ground, r = 0.45, y = this.y;
+    return g.blocked(x + r, z, y) || g.blocked(x - r, z, y) || g.blocked(x, z + r, y) || g.blocked(x, z - r, y);
   }
 
   turn(dx, dy) {
@@ -272,7 +275,7 @@ export class Walk {
     const nx = this.x + this.vel.x * dt, nz = this.z + this.vel.y * dt, stuck = this.hits(this.x, this.z);
     if (stuck || !this.hits(nx, this.z)) this.x = nx; else this.vel.x = 0;
     if (stuck || !this.hits(this.x, nz)) this.z = nz; else this.vel.y = 0;
-    this.y += (this.ground.heightAt(this.x, this.z) - this.y) * (dt ? ease(12, dt) : 1);
+    this.y += (this.ground.heightAt(this.x, this.z, this.y) - this.y) * (dt ? ease(12, dt) : 1);
     this.stride += Math.hypot(this.vel.x, this.vel.y) * dt;
     const bob = this.still ? 0 : Math.sin(this.stride * 4.2) * 0.02;
     const cam = this.camera, cp = Math.cos(this.pitch);

@@ -131,7 +131,12 @@ export class Ground {
     this.rows = height / step;
     for (let r = 0; r < this.rows; r++) for (let c = 1; c < this.cols; c++) h[r * this.cols + c] += h[r * this.cols + c - 1];
     this.grid = new Map();
-    roads.forEach(([, , pts], id) => {
+    this.learn(0);
+  }
+
+  learn(from) {
+    this.roads.slice(from).forEach(([, , pts], k) => {
+      const id = from + k;
       for (let n = 0; n < pts.length - 1; n++) {
         const [ax, ay] = pts[n], [bx, by] = pts[n + 1];
         const x1 = Math.floor(Math.min(ax, bx) / 50), x2 = Math.floor(Math.max(ax, bx) / 50);
@@ -145,8 +150,16 @@ export class Ground {
     });
   }
 
+  // The streets that were drawn one by one. Everything else is the suburbs' business, once they have loaded.
+  paved(x, z) { const [w, s, e, n] = this.streets; return x > w && x < e && -z > s && -z < n; }
+
+  // Someone standing at y may be on a bridge, with more ground below.
+  heightAt(x, z, y) {
+    return this.suburbs && !this.paved(x, z) ? this.suburbs.heightAt(x, z, y) : this.own(x, z);
+  }
+
   // World coordinates throughout: x east, z south.
-  heightAt(x, z) {
+  own(x, z) {
     const fx = Math.min(Math.max((x - this.west) / this.step - 0.5, 0), this.cols - 1.001);
     const fy = Math.min(Math.max((-z - this.south) / this.step - 0.5, 0), this.rows - 1.001);
     const c = Math.floor(fx), r = Math.floor(fy), u = fx - c, v = fy - r, i = r * this.cols + c;
@@ -156,12 +169,14 @@ export class Ground {
 
   // Street level is only worth visiting where the paving is.
   walkable(x, z, margin = 0) {
+    if (this.suburbs) return this.suburbs.within(x, z, margin) || this.paved(x, z);
     const [w, s, e, n] = this.streets;
     return x > w + margin && x < e - margin && -z > s + margin && -z < n - margin;
   }
 
-  blocked(x, z) {
-    if (!this.walkable(x, z)) return true;
+  blocked(x, z, y) {
+    if (this.suburbs && !this.paved(x, z)) return this.suburbs.blocked(x, z, y);
+    if (!this.paved(x, z)) return true;
     const c = Math.floor(x - this.west), r = Math.floor(-z - this.south);
     if (c < 0 || r < 0 || c >= this.width || r >= this.height) return true;
     return (this.walls[r * (this.width >> 3) + (c >> 3)] >> (c & 7) & 1) === 1;
@@ -174,6 +189,7 @@ export class Ground {
   }
 
   inside(x, z, margin = 0) {
+    if (this.suburbs && this.suburbs.within(x, z, margin)) return true;
     return x > this.west + margin && x < this.west + this.width - margin && -z > this.south + margin && -z < this.south + this.height - margin;
   }
 
