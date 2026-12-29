@@ -7,15 +7,17 @@ O=W+'data/drawn/';os.makedirs(O,exist_ok=True);OX,OY=2000,-250
 ANG=np.radians(21.4);CU,SU=np.cos(ANG),np.sin(ANG)
 uv=lambda p:np.c_[(p[:,0]-OX)*CU+(p[:,1]-OY)*SU,-(p[:,0]-OX)*SU+(p[:,1]-OY)*CU]
 xy=lambda u,v:(u*CU-v*SU,u*SU+v*CU)
-AT=dict(FL=-269.9,FN=-159.3,CO=-47.7,SW=-4.7,EL=-241.8)
+AT=dict(FL=-269.9,FN=-159.3,CO=-47.7,SW=-4.7,EL=-241.8,LC=72.6,BO=188.7,RU=230.4,QU=-467.7)
 # drawn by hand in landmarks.js, so left out of the plain buildings
 LANDMARK={'9362':'cathedral','4817':'station',**{k:'square' for k in('6667','5928','5929','6359','6815','2338')}}
+# single parts drawn by hand: the GPO clock tower and St Michael's bell tower (structure, top height)
+TOWER={('3516',62.8),('8450',59.5)}
 def write(name,b): open(O+name,'wb').write(gzip.compress(b,9));print(name,os.path.getsize(O+name))
 def main():
     g=np.load(W+'ground.npz');G=g['G'];col=np.load(W+'colours.npz');R=parts();n=len(R)
     gh=lambda x,y:G[np.clip((np.asarray(y)-Y0).astype(int),0,NY-1),np.clip((np.asarray(x)-X0).astype(int),0,NX-1)]
-    sid=[r[3] for r in R];mid=np.array([r[0][0].mean(0) for r in R]);mu=uv(mid);near=(np.abs(mu[:,0]+75)<405)&(np.abs(mu[:,1]+155)<325);core={sid[i] for i in np.nonzero(near)[0]};own={i:k[-4:] for i,k in enumerate(sid) if k in core}
-    skip={i for i in range(n) if own.get(i) in LANDMARK or R[i][4]!='Structure'}
+    sid=[r[3] for r in R];mid=np.array([r[0][0].mean(0) for r in R]);mu=uv(mid);near=(np.abs(mu[:,0]+105)<435)&(np.abs(mu[:,1]+70)<410);core={sid[i] for i in np.nonzero(near)[0]};own={i:k[-4:] for i,k in enumerate(sid) if k in core}
+    skip={i for i in range(n) if own.get(i) in LANDMARK or R[i][4]!='Structure' or (own.get(i),round(float(R[i][2] or 0),1)) in TOWER and R[i][1]>=28}
     # height of the tallest thing on every half metre
     im=Image.new('I',(NX*2,NY*2),0);d=ImageDraw.Draw(im)
     for k in np.argsort([r[2] or 0 for r in R]):
@@ -101,6 +103,17 @@ def main():
         m=(ov>.6*np.abs(tb-ta))&(ov>.3)&(np.maximum(da,db)>-.04)&(np.maximum(da,db)<3)&(np.minimum(da,db)>-3)&(Q[:,4]<z1)&(Q[:,5]>z0+1)&(np.abs(tb-ta)>.8*np.hypot(*(b_-a).T))
         Q[m,0:2]-=n_*(da[m]+.06)[:,None];Q[m,2:4]-=n_*(db[m]+.06)[:,None];moved+=m.sum()
     print('walls set back',moved)
+    # a front taller than what the survey has behind it gets a block of its own, so it never stands like a billboard
+    extra=[]
+    for e in out:
+        p,q=np.array(e['p']),np.array(e['q']);L=np.hypot(*(q-p));t=(q-p)/L;n_=np.array([-t[1],t[0]]);z=max(k[2] for k in e['k'] if k[0]!='gable')-.4
+        if 'roof' in e or L<4: continue
+        m=p+t*np.linspace(.12,.88,7)[:,None]*L;hb=max(np.median((top(m[:,0]+n_[0]*k+OX,m[:,1]+n_[1]*k+OY)-1000)/10) for k in(1.5,3))
+        if not (2.5<z-hb<30 and hb>5): continue
+        d=min(9,L*.8);c=[p+n_*.1,q+n_*.1,q+n_*d,p+n_*d];mid=(p+q)/2+n_*4;s_=int(Q[np.argmin(np.hypot((Q[:,0]+Q[:,2])/2-mid[0],(Q[:,1]+Q[:,3])/2-mid[1])),7]);g0=e['g'][2]
+        for i_ in(1,2,3): extra.append((*c[i_],*c[(i_+1)%4],hb-.5,z,g0,s_,0))
+        b=len(RV);RV=np.vstack([RV,[[*k,z] for k in c]]);RC=np.vstack([RC,[[158,156,150]]*4]);RI+=[b,b+1,b+2,b,b+2,b+3]
+    Q=np.vstack([Q,extra]);print('blocks behind tall fronts',len(extra)//3)
     o=np.lexsort((np.floor(Q[:,1]/500),np.floor(Q[:,0]/500)));Q=Q[o]
     write('buildings.bin',struct.pack('<IIII',len(Q),len(RV),len(RI),len(sids))+np.round(Q[:,:7]*20).astype('<i4').T.tobytes()+Q[:,7].astype('<u4').tobytes()+Q[:,8].astype('<u4').tobytes()+np.round(RV*20).astype('<i4').T.tobytes()+np.array(RI,'<u4').tobytes()+B.tobytes()+RC.astype('u1').tobytes())
     marks={}

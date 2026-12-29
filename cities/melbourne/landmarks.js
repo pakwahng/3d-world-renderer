@@ -234,8 +234,18 @@ function square(K, shapes) {
   for (let i = 0; i < 9; i++) for (let j = 0; j < 7; j++) { const w = b.W / 9, h = 18 / 7, x = i * w, z = 11.5 + j * h, f = hash(i, j + 40) > 0.5, p = f ? [x, z] : [x + w, z], q = f ? [x + w, z + h] : [x, z + h], dx = q[0] - p[0], dy = q[1] - p[1], l = Math.hypot(dx, dy), ox = -dy / l * 0.09, oy = dx / l * 0.09; b.slab([[p[0] - ox, p[1] - oy], [q[0] - ox, q[1] - oy], [q[0] + ox, q[1] + oy], [p[0] + ox, p[1] + oy]], 0.5, 0.85, '#cfd8d6'); b.box(x, x + w, z - 0.07, z + 0.07, 0.5, 0.8, '#cfd8d6'); }
 }
 
-function towers(K) {
+function towers(K, { land }) {
   const { block, round, four, board, pitch } = K;
+  // The Melbourne Walk site between Bourke and Little Collins Streets has no building in the 2023 survey.
+  // These are the buildings the 2018 scan shows there.
+  { const V = 173.5, g = { g: [9.8, 9.8, 9.8, 9.8, 9.8] }, l = { g: [6.6, 6.6, 6.6, 6.6, 6.6] }, shop = (z1, n, c, sign, hall = 0) => ['shop', null, z1, { n, c, sign, hall }], roof = '#a9aaa4';
+    block(-140.2, -131.2, 158, V, 8, 16.2, '#7f8688', roof); block(-141, -122.5, 122, 158, 8, 30.4, '#c3c1b8', roof);
+    block(-131.2, -120, 158, V, 8, 32, '#a3743f', roof); block(-120, -113.8, 122, V, 8, 31.8, '#cfcfc8', roof); block(-122.5, -120, 122, 158, 8, 30.4, '#c3c1b8', roof); block(-124.2, -112.5, 78.2, 122, 5, 37.8, '#d8d5c6', roof);
+    K.north(-140, -131.4, V, '#6d7577', [shop(14.4, 2, '#454b4d', '#2c5a78', 1), ['b', 14.4, 16.2, {}]], g);
+    K.north(-131, -120, V, '#a3743f', [shop(15, 3, '#54402a', '#262322'), ['w', 15, 28.6, { n: 8, r: 4, ww: 0.62, wh: 0.84, pil: 0.3, sp: '#7c5a34' }], ['b', 28.6, 32, { d: 0.3 }]], g);
+    K.north(-120, -113.8, V, '#dadad4', [shop(17.6, 2, '#62686a', '#3a3f42', 1), ['cw', 17.6, 30.4, { n: 5, r: 5, mc: '#4a5a5c', sp: '#2b393c' }], ['b', 30.4, 31.8, {}]], g);
+    K.south(-124, -112.7, 78.2, '#d8d5c6', [shop(13.5, 3, '#55585a', '#6c2b2b'), ['b', 13.5, 16.5, {}], ['w', 16.5, 37, { n: 4, r: 6, ww: 0.82, wh: 0.44, g: 2 }], ['b', 37, 37.8, {}]], l);
+    for (let a = -141; a < -112.6; a += 0.7) for (let b = a > -124 ? 78.5 : 122; b < V; b += 0.7) { const [x, y] = K.at(a, b); land.fill(x, -y); } }
   // Town Hall clock tower
   const S = '#b7ad93', L = '#d2c9b0', u = 18.3, v = -24.6;
   block(u - 2.9, u + 2.9, v - 2.9, v + 2.9, 28, 45.4, S, L);
@@ -274,11 +284,44 @@ function towers(K) {
     four(cu, cv, 3.4, (b) => { drawFront(null, null, { board: b, c: C, g: [22, 22, 22, 22, 22], k: [['w', 26, 38, { n: 1, r: 1, ww: 0.3, wh: 0.8, t: 'p', g: 2, trim: '#d0bf9a' }], ['b', 38, 39, { c: '#d0bf9a' }], ['w', 39, 50, { n: 2, r: 1, ww: 0.4, wh: 0.84, t: 'p', trim: '#d0bf9a' }], ['co', 50, 52, { d: 0.4, c: '#d0bf9a' }]] }, 31); });
     for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) round(cu + a * 3, cv + b * 3, [[0.55, 52], [0.55, 54], [0.001, 58]], C, 8);
     round(cu, cv, [[3.1, 52], [2.8, 55], [0.1, 84], [0.001, 84.2]], '#b39c78', 8, Math.PI / 8); }
+  // the General Post Office clock tower at Bourke and Elizabeth Streets
+  { const cu = -215, cv = 209, C = '#cbb996', L2 = '#ddcfae', D = '#b9a98a', h = 4.1, ring = (b, x, z, r, w, c) => b.ring(Array.from({ length: 25 }, (_, n) => { const a = Math.PI - n / 24 * Math.PI * 2; return [x + Math.cos(a) * r, z + Math.sin(a) * r]; }), w, 0, 0.4, c);
+    block(cu - h, cu + h, cv - h, cv + h, 30, 52.4, C, L2);
+    four(cu, cv, h, (b) => { const m = b.W / 2;
+      for (const x of [0, b.W - 1.3]) { b.box(x, x + 1.3, 33.4, 45, 0, 0.32, L2); b.box(x + 0.1, x + 1.2, 46.2, 51.4, 0, 0.3, L2); }
+      b.pane(m - 0.75, m + 0.75, 34.2, 38, 0.1, '#30383a', 2, 2); b.ring(b.archTop(m - 0.75, m + 0.75, 37.2, 38, 0, 0.2, C, 'a'), 0.3, 0, 0.4, L2);
+      b.box(-0.25, b.W + 0.25, 39, 39.7, 0, 0.5, D);
+      for (const x of [-0.75, 0.75]) b.pane(m + x - 0.4, m + x + 0.4, 40.6, 43, 0.1, '#30383a', 1, 1);
+      b.box(-0.45, b.W + 0.45, 45, 46.2, -0.4, 0.75, D);
+      b.pane(m - 1.9, m + 1.9, 46.8, 50.6, 0.3, '#ffffff', 1, 1, [3, 0, 1]); ring(b, m, 48.7, 1.95, 0.35, '#5b5548');
+      b.box(-0.5, b.W + 0.5, 51.6, 52.7, -0.5, 0.8, D);
+      for (let x = 0.2; x < b.W; x += 0.7) b.box(x, x + 0.32, 51.2, 51.6, 0, 0.6, L2); });
+    // the steep red-brown roof, the open belfry and its cap
+    round(cu, cv, [[5.6, 52.7], [4.9, 54.4], [4.3, 56], [4.5, 56.3]], '#8a5f4b', 4, Math.PI / 4);
+    four(cu, cv, 3.4, (b) => { const m = b.W / 2; b.box(m - 0.7, m + 0.7, 53, 55.2, -0.6, 0.2, L2); b.pane(m - 0.35, m + 0.35, 53.6, 54.9, 0.24, '#30383a', 1, 1); });
+    round(cu, cv, [[2.5, 56.3], [2.5, 61.4], [2.95, 61.6], [2.95, 62.2]], C, 8, Math.PI / 8);
+    for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4, b = board(cu, cv, cu + Math.cos(a), cv + Math.sin(a)); b.pane(-0.5, 0.5, 57.2, 60.8, 2.36, '#2c3235', 1, 1); }
+    round(cu, cv, [...dome(2.7, 62.2, 2.8, 0.8).slice(0, 7), [0.5, 65], [0.45, 66.2], [0.001, 67.6]], '#7b8a90', 16); round(cu, cv, [[0.06, 67], [0.06, 70]], '#4b4f52', 5);
+    // flags over the entrances
+    for (const [a, b, da, db] of [[-200, 205.2, 0, -1], [-219.4, 251.6, -1, 0]]) { const f = board(a, b, a + da, b + db); f.box(0, 3, 26.5, 26.58, -0.04, 0.04, '#d8d8d2'); f.box(1.4, 2.95, 25.4, 26.45, -0.03, 0.03, '#b3362c'); } }
+  // St Michael's Uniting Church: striped brick bell tower on Collins Street
+  { const cu = 253.1, cv = -16.4, C = '#80574a', L2 = '#d6c8a6', h = 3.15;
+    block(cu - h, cu + h, cv - h, cv + h, 23, 60, C, C);
+    four(cu, cv, h, (b) => { const m = b.W / 2;
+      for (const x of [0, b.W - 0.8]) b.box(x, x + 0.8, 23, 60, 0, 0.28, L2);
+      b.pane(m - 0.9, m + 0.9, 25, 29.6, 0.08, '#30302c', 2, 2); b.ring(b.archTop(m - 0.9, m + 0.9, 28.7, 29.6, 0, 0.2, C, 'a'), 0.35, 0, 0.35, L2);
+      b.box(m - 0.18, m + 0.18, 39.4, 51.8, 0, 0.22, L2); b.box(0, b.W, 38.4, 39.4, 0, 0.3, L2);
+      for (const x of [-1.15, 1.15]) for (const z of [42, 48.2]) { b.pane(m + x - 0.35, m + x + 0.35, z, z + 1.7, 0.08, '#30302c', 1, 1); b.box(m + x - 0.5, m + x + 0.5, z - 0.25, z, 0, 0.25, L2); }
+      b.box(-0.1, b.W + 0.1, 51.8, 53.4, 0, 0.4, L2);
+      for (const x of [-1.4, 0, 1.4]) { b.pane(m + x - 0.45, m + x + 0.45, 53.6, 56, 0.1, '#25262a', 1, 1); b.ring(b.archTop(m + x - 0.45, m + x + 0.45, 55.5, 56, 0, 0.25, C, 'a'), 0.22, 0, 0.35, L2); }
+      b.box(-0.35, b.W + 0.35, 57, 58, 0, 0.6, L2); b.slab([[m - 2.4, 58], [m + 2.4, 58], [m, 62.4]], -0.6, 0.2, C); for (const s of [-1, 1]) b.slab([[m, 63], [m, 62.3], [m + s * 2.6, 57.9], [m + s * 2.6, 58.6]], -0.6, 0.4, L2); });
+    round(cu, cv, [[4.4, 60], [0.001, 72.5]], '#655048', 4, Math.PI / 4); round(cu, cv, [[0.06, 72], [0.06, 74.5]], '#4b4f52', 5);
+    const f = board(249.6, 7.2, 249.6, 3.6); f.box(0, f.W, 36.5, 41, -1.6, 0.2, C); round(251.4, 5.4, [[2.6, 41], [0.001, 47]], '#5b4a44', 4, Math.PI / 4); }
   // the banking chamber dome at 333 Collins Street
   { const cu = -319.5, cv = -65; round(cu, cv, [[5.6, 31], [5.6, 33.4], [6, 33.7], ...dome(5.6, 33.7, 4, 0.9).slice(0, 8), [0.7, 37.7], [0.7, 39.2], [0.001, 40.2]], '#8ba79a', 24); }
 }
 
-// Lines on the road, crossings, lamps, signals and trams along the five streets.
+// Lines on the road, crossings, lamps, signals and trams along the detailed streets.
 function street(K, { pair, paint, land, grid }) {
   const { at, round } = K, cs = Math.cos(grid), sn = Math.sin(grid), line = rgb('#e9e9e4'), yellow = rgb('#e3b23c');
   const high = (u, v) => { const [x, y] = at(u, v); return land.heightAt(x, -y); }, shut = (u, v) => { const [x, y] = at(u, v); return land.blocked(x, -y); };
@@ -290,14 +333,19 @@ function street(K, { pair, paint, land, grid }) {
     }
   };
   // Each street: which way it runs, its kerbs, the edges of the tram lanes, and where cross streets cut it.
-  const us = [-467.7, -238.3, -5, 230.4], vs = [-276, -43.7, 75];
+  const us = [-467.7, -238.3, -5, 230.4], vs = [-276, -43.7, 72.6, 188.7, 304.7];
   const S = {
     flinders: { axis: 'u', kerb: [-288.1, -263.7], tram: [-280.9, -272.5], cuts: us }, collins: { axis: 'u', kerb: [-52.9, -34.6], tram: [-46.7, -39], cuts: us },
     elizabeth: { axis: 'v', kerb: [-247, -229.7], tram: [-240.8, -233.7], cuts: vs }, swanston: { axis: 'v', kerb: [-10.4, 0.4], tram: [], cuts: vs }, lane: { axis: 'u', kerb: [-162.6, -156], tram: [], cuts: [-460, -250, -241, -13, 3, 222], small: 1 },
+    little: { axis: 'u', kerb: [68.8, 75.8], tram: [], cuts: us, small: 1 },
+    bourkeW: { axis: 'u', kerb: [178.2, 198.2], tram: [184.7, 191.4], cuts: us.slice(0, 2) }, mall: { axis: 'u', kerb: [181.6, 196.6], tram: [], cuts: us.slice(1, 3) }, bourkeE: { axis: 'u', kerb: [178.2, 196.2], tram: [185.3, 192.2], cuts: us.slice(2) },
+    queen: { axis: 'v', kerb: [-480.8, -457.8], tram: [], cuts: vs, lanes: [-476.6, -473, -465.6, -462] }, russell: { axis: 'v', kerb: [214.9, 237.9], tram: [], cuts: vs, lanes: [219, 222.6, 230.2, 233.8] },
   };
-  for (const { axis, kerb, tram, cuts, small } of Object.values(S)) for (let k = 0; k < cuts.length - 1; k++) {
+  for (const { axis, kerb, tram, cuts, small, lanes = [] } of Object.values(S)) for (let k = 0; k < cuts.length - 1; k++) {
     const a = cuts[k] + 19, b = cuts[k + 1] - 19;
     for (const c of tram) if (axis === 'u') strip(a, c, b, c, 0.12, yellow); else strip(c, a, c, b, 0.12, yellow);
+    for (const c of lanes) for (let x = a; x < b - 3; x += 9) strip(c, x, c, x + 3, 0.12);
+    
     for (let x = a + 6, n = 0; x < b; x += small ? 32 : 27, n++) for (const i of small ? [n % 2] : [0, 1]) {
       const s = i ? 1 : -1, c = kerb[i] + s * 0.8, u = axis === 'u' ? x : c, v = axis === 'u' ? c : x;
       if (shut(u, v)) continue;
@@ -306,8 +354,11 @@ function street(K, { pair, paint, land, grid }) {
       arm.box(0, small ? 1 : 2.4, g + h - 0.1, g + h, -0.04, 0.04, P); arm.box(small ? 0.5 : 1.6, small ? 1.2 : 2.6, g + h - 0.18, g + h - 0.04, -0.16, 0.16, '#d9d8d0');
     }
   }
+  // centre lines, only where there is no planted island in the way
+  const CENTRE = [[-469.3, [[-235, -223], [-217, -187], [-131, -100], [-93, -80], [-2, 7], [11, 22], [28, 35], [41, 48], [96, 104], [109, 116], [122, 129], [135, 142], [231, 242], [247, 259], [265, 273], [277, 284]]], [226.4, [[-145, -140], [-100, -95], [-88, -80], [-20, -11], [-6, 9], [14, 28], [34, 45], [101, 109], [115, 123], [129, 142], [263, 268], [276, 282]]]];
+  for (const [u, runs] of CENTRE) for (const [a, b] of runs) for (const d of [-0.12, 0.12]) strip(u + d, a, u + d, b, 0.1);
   // crossings, stop lines and signals
-  for (const X of [S.flinders, S.collins]) for (const Y of [S.elizabeth, S.swanston]) for (const i of [0, 1]) {
+  for (const [X, Y] of [...[S.flinders, S.collins].flatMap((x) => [S.queen, S.elizabeth, S.swanston, S.russell].map((y) => [x, y])), [S.bourkeW, S.queen], [S.bourkeW, S.elizabeth], [S.bourkeE, S.swanston], [S.bourkeE, S.russell]]) for (const i of [0, 1]) {
     const s = i ? 1 : -1, u = Y.kerb[i] + s, v = X.kerb[i] + s, [x0, x1] = X.kerb, [y0, y1] = Y.kerb, xm = (x0 + x1) / 2, ym = (y0 + y1) / 2;
     for (const d of [0, 3.2]) { strip(u + s * d, x0, u + s * d, x1, 0.16); strip(y0, v + s * d, y1, v + s * d, 0.16); }
     strip(u + s * 4.8, i ? x0 : xm, u + s * 4.8, i ? xm : x1, 0.4); strip(i ? ym : y0, v + s * 4.8, i ? y1 : ym, v + s * 4.8, 0.4);
@@ -353,7 +404,7 @@ function street(K, { pair, paint, land, grid }) {
     }
     for (const [l, d] of [[-half, -1], [half, 1]]) {
       const l2 = l + d * 0.02, q = (z0, z1, w, c, o = 0) => solid.face([place(l2 + d * o, -w, z0), place(l2 + d * o, w, z0), place(l2 + d * o, w, z1), place(l2 + d * o, -w, z1)], rgb(c));
-      q(0.22, 2.25, 0.72, '#58a03f'); q(1.15, 2.05, 0.68, '#171c1f', 0.01); q(2.06, 2.25, 0.5, '#f0a830', 0.01);
+      q(0.22, 2.25, 0.72, '#58a03f'); q(1.15, 2.05, 0.68, '#171c1f', 0.01); q(2.06, 2.25, 0.5, '#f0a830', 0.01); q(2.25, 2.5, 0.58, roof);
       for (const s of [-0.5, 0.5]) { const [a, b] = [s - 0.12, s + 0.12]; solid.face([place(l2 + d * 0.02, a, 0.7), place(l2 + d * 0.02, b, 0.7), place(l2 + d * 0.02, b, 0.88), place(l2 + d * 0.02, a, 0.88)], rgb('#fffbe8')); }
     }
     for (let l = -half + 3; l < half; l += length - 6 > 12 ? (length - 6) : 5) for (const s of [-1, 1]) solid.face([place(l - 1.1, s * 1.1, 0.02), place(l + 1.1, s * 1.1, 0.02), place(l + 1.1, s * 1.1, 0.5), place(l - 1.1, s * 1.1, 0.5)], rgb('#22272a'));
@@ -362,10 +413,11 @@ function street(K, { pair, paint, land, grid }) {
   tram(-185, -274.5, 'u', 33, 0); tram(105, -277.7, 'u', 24, 1);
   tram(75, -40.6, 'u', 33, 0); tram(-330, -43.8, 'u', 24, 1);
   tram(-7.5, -200, 'v', 33, 0); tram(-3, 32, 'v', 24, 1);
-  tram(-236, -226, 'v', 24, 1); tram(-238.7, 0, 'v', 33, 0);
+  tram(-92, 186.4, 'u', 33, 0); tram(-360, 189.5, 'u', 24, 1); tram(120, 190.4, 'u', 33, 1);
+  tram(-236, -226, 'v', 24, 1); tram(-238, 128, 'v', 24, 0); tram(-238.7, 0, 'v', 33, 0);
 }
 
 export function build(tools) {
   const K = kit(tools), S = tools.shapes;
-  station(K, S.station); cathedral(K); square(K, S.square); towers(K); street(K, tools);
+  station(K, S.station); cathedral(K); square(K, S.square); towers(K, tools); street(K, tools);
 }
