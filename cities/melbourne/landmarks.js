@@ -452,7 +452,7 @@ function street(K, { pair, paint, land, grid }) {
     }
   };
   // Each street: which way it runs, its kerbs, the edges of the tram lanes, and where cross streets cut it.
-  const us = [-467.7, -238.3, -5, 230.4], ue = [230.4, 460.2], uw = [-698.8, -467.7], vs = [-276, -43.7, 72.6, 188.7, 304.7, 421, 536.3, 653.2];
+  const us = [-467.7, -238.3, -5, 230.4], ue = [230.4, 460.2], uw = [-698.8, -467.7], uk = [-933.2, -698.8], vs = [-276, -43.7, 72.6, 188.7, 304.7, 421, 536.3, 653.2];
   const S = {
     flinders: { axis: 'u', kerb: [-288.1, -263.7], tram: [-280.9, -272.5], cuts: us }, collins: { axis: 'u', kerb: [-52.9, -34.6], tram: [-46.7, -39], cuts: [...us, 460.2] },
     elizabeth: { axis: 'v', kerb: [-247, -229.7], tram: [-240.8, -233.7], cuts: vs }, swanston: { axis: 'v', kerb: [-10.4, 0.4], tram: [], cuts: vs }, lane: { axis: 'u', kerb: [-162.6, -156], tram: [], cuts: [-460, -250, -241, -13, 3, 222], small: 1 },
@@ -467,6 +467,12 @@ function street(K, { pair, paint, land, grid }) {
     collinsW: { axis: 'u', kerb: [-52.2, -34.2], tram: [-46.5, -38], cuts: uw }, littleW: { axis: 'u', kerb: [70.1, 78.1], tram: [], cuts: uw, small: 1 }, bourkeWW: { axis: 'u', kerb: [179.2, 198.2], tram: [186.2, 195], cuts: uw },
     littleBW: { axis: 'u', kerb: [301.2, 307.2], tram: [], cuts: uw, small: 1 }, lonsdaleW: { axis: 'u', kerb: [409.5, 431.5], tram: [], cuts: uw, lanes: [413.2, 416.8, 424.6, 428.2] }, littleLW: { axis: 'u', kerb: [532.8, 539], tram: [], cuts: uw, small: 1 },
     latrobeW: { axis: 'u', kerb: [642, 663], tram: [649.4, 656.2], cuts: uw },
+    // King Street and the blocks between it and William Street
+    king: { axis: 'v', kerb: [-944, -921.6], tram: [], cuts: vs, lanes: [-940.4, -936.6, -929, -925.3] },
+    flindersK: { axis: 'u', kerb: [-293, -263], tram: [-277.8, -271.4], cuts: [-933.2, -796] }, flindersK2: { axis: 'u', kerb: [-285, -262.9], tram: [-276.4, -270.4], cuts: [-834, -698.8] }, laneK: { axis: 'u', kerb: [-170.4, -157.6], tram: [], cuts: uk, small: 1 },
+    collinsK: { axis: 'u', kerb: [-51.8, -33.8], tram: [-45.2, -38.8], cuts: uk }, littleK: { axis: 'u', kerb: [71.2, 79.3], tram: [], cuts: [-933.2, -796], small: 1 }, littleK2: { axis: 'u', kerb: [70.7, 83.4], tram: [], cuts: [-834, -698.8], small: 1 },
+    bourkeK: { axis: 'u', kerb: [180.6, 198.8], tram: [188.2, 194.2], cuts: uk }, littleBK: { axis: 'u', kerb: [302.4, 309.6], tram: [], cuts: uk, small: 1 }, lonsdaleK: { axis: 'u', kerb: [410.8, 434.2], tram: [], cuts: uk, lanes: [414.6, 418.4, 426.6, 430.4] },
+    littleLK: { axis: 'u', kerb: [534, 541.2], tram: [], cuts: uk, small: 1 }, latrobeK: { axis: 'u', kerb: [642.4, 665.2], tram: [650.2, 657.4], cuts: uk },
     // the blocks between Russell and Exhibition Streets, where most kerbs step sideways
     flindersE: { axis: 'u', kerb: [-286.8, -264.2], tram: [-278.4, -271.4], cuts: ue }, laneE: { axis: 'u', kerb: [-161, -153.6], tram: [], cuts: ue, small: 1 },
     littleE: { axis: 'u', kerb: [70, 78.4], tram: [], cuts: ue, small: 1 }, bourkeE2: { axis: 'u', kerb: [180.2, 198.4], tram: [185.2, 191.9], cuts: ue },
@@ -486,11 +492,12 @@ function street(K, { pair, paint, land, grid }) {
     }
   }
   // centre lines, only where there is no planted island in the way
-  const CENTRE = [[-469.3, [[-235, -223], [-217, -187], [-131, -100], [-93, -80], [-2, 7], [11, 22], [28, 35], [41, 48], [96, 104], [109, 116], [122, 129], [135, 142], [231, 242], [247, 259], [265, 273], [277, 284], [321, 332], [337, 349], [354, 363], [367, 377], [384, 401], [479, 490], [496, 508], [512, 519], [552, 561], [567, 577], [583, 598], [624, 630]]], [226.4, [[-145, -140], [-100, -95], [-88, -80], [-20, -11], [-6, 9], [14, 28], [34, 45], [101, 109], [115, 123], [129, 142], [263, 268], [276, 282], [335, 347], [352, 366], [372, 383], [389, 401], [474, 507], [596, 630]]], [460.2, [[-243, -215], [-202, -195], [-142, -134], [-129, -121], [-101, -92], [-86, -77], [-22, -15], [-9, -2], [3, 12], [17, 23], [29, 36], [42, 49], [85, 92], [97, 105], [137, 144], [232, 241], [283, 288], [442, 449], [482, 488], [550, 557], [562, 570], [575, 583], [588, 630]]]];
+  const CENTRE = [[-933.2, [[-173, -154], [14, 24], [126, 132], [359, 365], [370, 401], [469, 476], [592, 632]]], [-469.3, [[-235, -223], [-217, -187], [-131, -100], [-93, -80], [-2, 7], [11, 22], [28, 35], [41, 48], [96, 104], [109, 116], [122, 129], [135, 142], [231, 242], [247, 259], [265, 273], [277, 284], [321, 332], [337, 349], [354, 363], [367, 377], [384, 401], [479, 490], [496, 508], [512, 519], [552, 561], [567, 577], [583, 598], [624, 630]]], [226.4, [[-145, -140], [-100, -95], [-88, -80], [-20, -11], [-6, 9], [14, 28], [34, 45], [101, 109], [115, 123], [129, 142], [263, 268], [276, 282], [335, 347], [352, 366], [372, 383], [389, 401], [474, 507], [596, 630]]], [460.2, [[-243, -215], [-202, -195], [-142, -134], [-129, -121], [-101, -92], [-86, -77], [-22, -15], [-9, -2], [3, 12], [17, 23], [29, 36], [42, 49], [85, 92], [97, 105], [137, 144], [232, 241], [283, 288], [442, 449], [482, 488], [550, 557], [562, 570], [575, 583], [588, 630]]]];
   for (const [u, runs] of CENTRE) for (const [a, b] of runs) for (const d of [-0.12, 0.12]) strip(u + d, a, u + d, b, 0.1);
   for (const [a, b] of [[-434, -416], [-411, -396], [-390, -368], [-340, -317], [-312, -296], [-279, -273], [-220, -202], [-114, -98], [-82, -56], [75, 87], [188, 211]]) for (const d of [-0.12, 0.12]) strip(a, 419.6 + d, b, 419.6 + d, 0.1);
+  for (const [a, b] of [[-901, -847], [-805, -724]]) for (const d of [-0.12, 0.12]) strip(a, 422.5 + d, b, 422.5 + d, 0.1);
   // crossings, stop lines and signals
-  for (const [X, Y] of [...[S.flinders, S.collins, S.lonsdale, S.latrobe].flatMap((x) => [S.queen, S.elizabeth, S.swanston, S.russell].map((y) => [x, y])), [S.bourkeW, S.queen], [S.bourkeW, S.elizabeth], [S.bourkeE, S.swanston], [S.bourkeE, S.russell], ...[S.flindersE, S.collins, S.bourkeE2, S.lonsdaleE, S.latrobe].map((x) => [x, S.exhibition]), ...[S.collinsW, S.bourkeWW, S.lonsdaleW, S.latrobeW].map((x) => [x, S.william])]) for (const i of [0, 1]) {
+  for (const [X, Y] of [...[S.flinders, S.collins, S.lonsdale, S.latrobe].flatMap((x) => [S.queen, S.elizabeth, S.swanston, S.russell].map((y) => [x, y])), [S.bourkeW, S.queen], [S.bourkeW, S.elizabeth], [S.bourkeE, S.swanston], [S.bourkeE, S.russell], ...[S.flindersE, S.collins, S.bourkeE2, S.lonsdaleE, S.latrobe].map((x) => [x, S.exhibition]), ...[S.collinsW, S.bourkeWW, S.lonsdaleW, S.latrobeW].map((x) => [x, S.william]), ...[S.flindersK, S.collinsK, S.bourkeK, S.lonsdaleK, S.latrobeK].map((x) => [x, S.king])]) for (const i of [0, 1]) {
     const s = i ? 1 : -1, u = Y.kerb[i] + s, v = X.kerb[i] + s, [x0, x1] = X.kerb, [y0, y1] = Y.kerb, xm = (x0 + x1) / 2, ym = (y0 + y1) / 2;
     for (const d of [0, 3.2]) { strip(u + s * d, x0, u + s * d, x1, 0.16); strip(y0, v + s * d, y1, v + s * d, 0.16); }
     strip(u + s * 4.8, i ? x0 : xm, u + s * 4.8, i ? xm : x1, 0.4); strip(i ? ym : y0, v + s * 4.8, i ? y1 : ym, v + s * 4.8, 0.4);
@@ -551,6 +558,7 @@ function street(K, { pair, paint, land, grid }) {
   tram(-3, 486, 'v', 33, 1);
   tram(-125, 655, 'u', 33, 0); tram(72, 651.5, 'u', 24, 1); tram(330, 190, 'u', 33, 0); tram(385, -40.6, 'u', 33, 0);
   tram(-570, -39.8, 'u', 33, 0); tram(-560, 654.2, 'u', 33, 1); tram(-540, -274, 'u', 24, 1); tram(-575, 192.6, 'u', 33, 0);
+  tram(-800, -40.4, 'u', 33, 0); tram(-860, -273, 'u', 24, 1); tram(-770, 192.6, 'u', 33, 1); tram(-845, 655.6, 'u', 33, 0);
 }
 
 export function build(tools) {
