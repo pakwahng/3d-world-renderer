@@ -28,7 +28,7 @@ Links can open at a spot: `?mode=drive&at=x,z,heading`, in metres from the city 
 The city is built from flat-coloured shapes with sun and shadow:
 
 - Every building is raised from its surveyed roof outlines (`tools/draw_city.py`). Wall, glass and roof colours are sampled from the scan (`tools/drawn_colours.py`), and the windows are typical patterns, not the real ones.
-- The 2,242 street fronts on Flinders Street, Flinders Lane, Collins, Little Collins, Bourke, Little Bourke, Lonsdale, Little Lonsdale, La Trobe, Spencer, King, William, Queen, Elizabeth, Swanston, Russell, Exhibition and Spring Streets are described one by one in `tools/melbourne_fronts.py`, read by eye from the scan. To correct one, edit its line and run `tools/draw_city.py` again.
+- The 2,435 street fronts on Flinders Street, Flinders Lane, Collins, Little Collins, Bourke, Little Bourke, Lonsdale, Little Lonsdale, La Trobe, Spencer, King, William, Queen, Elizabeth, Swanston, Russell, Exhibition and Spring Streets, and on A'Beckett and Franklin Streets north of them, are described one by one in `tools/melbourne_fronts.py`, read by eye from the scan. To correct one, edit its line and run `tools/draw_city.py` again.
 - The station, St Paul's, Federation Square, the Town Hall tower and a few other towers are modelled in `cities/melbourne/landmarks.js`, with the trams, lamps, signals and road lines.
 
 ### The photo scan it is drawn from
