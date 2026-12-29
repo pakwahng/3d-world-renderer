@@ -536,7 +536,7 @@ function street(K, { pair, paint, land, grid }) {
     }
   };
   // Each street: which way it runs, its kerbs, the edges of the tram lanes, and where cross streets cut it.
-  const us = [-467.7, -238.3, -5, 230.4], ue = [230.4, 460.2], uw = [-698.8, -467.7], uk = [-933.2, -698.8], up = [-1166.8, -933.2], ug = [460.2, 691.4], vs = [-276, -43.7, 72.6, 188.7, 304.7, 421, 536.3, 653.2];
+  const us = [-467.7, -238.3, -5, 230.4], ue = [230.4, 460.2], uw = [-698.8, -467.7], uk = [-933.2, -698.8], up = [-1166.8, -933.2], ug = [460.2, 691.4], vs = [-276, -43.7, 72.6, 188.7, 304.7, 421, 536.3, 653.2], vn = [653.2, 780, 905.7];
   const S = {
     flinders: { axis: 'u', kerb: [-288.1, -263.7], tram: [-280.9, -272.5], cuts: us }, collins: { axis: 'u', kerb: [-52.9, -34.6], tram: [-46.7, -39], cuts: [...us, 460.2] },
     elizabeth: { axis: 'v', kerb: [-247, -229.7], tram: [-240.8, -233.7], cuts: vs }, swanston: { axis: 'v', kerb: [-10.4, 0.4], tram: [], cuts: vs }, lane: { axis: 'u', kerb: [-162.6, -156], tram: [], cuts: [-460, -250, -241, -13, 3, 222], small: 1 },
@@ -556,6 +556,9 @@ function street(K, { pair, paint, land, grid }) {
     flindersG: { axis: 'u', kerb: [-285.4, -262.8], tram: [-277, -270.4], cuts: ug }, laneG: { axis: 'u', kerb: [-160.6, -152.8], tram: [], cuts: ug, small: 1 }, collinsG: { axis: 'u', kerb: [-50.8, -32.2], tram: [-44.7, -38.7], cuts: ug }, littleG: { axis: 'u', kerb: [72, 78.2], tram: [], cuts: ug, small: 1 },
     bourkeG: { axis: 'u', kerb: [181.6, 200.2], tram: [187.7, 193.9], cuts: ug }, littleBG: { axis: 'u', kerb: [303.2, 310.2], tram: [], cuts: ug, small: 1 }, lonsdaleG: { axis: 'u', kerb: [411.6, 434.2], tram: [], cuts: ug, lanes: [415, 418.8, 427, 430.8] },
     littleLG: { axis: 'u', kerb: [535.9, 542.3], tram: [], cuts: ug, small: 1 }, latrobeG: { axis: 'u', kerb: [643.4, 664.8], tram: [650.3, 658.5], cuts: ug },
+    // north of La Trobe Street, up to Franklin Street
+    queenN: { axis: 'v', kerb: [-476.8, -455.8], tram: [], cuts: vn, lanes: [-473, -459.4] }, elizabethN: { axis: 'v', kerb: [-244, -226], tram: [-238.8, -232], cuts: vn }, swanstonN: { axis: 'v', kerb: [-12.4, 3.6], tram: [], cuts: vn }, williamN: { axis: 'v', kerb: [-709.4, -688.2], tram: [-702.2, -695.4], cuts: vn },
+    beckett: { axis: 'u', kerb: [772.4, 787.4], tram: [], cuts: [-698.8, -590, -467.7, -238.3, -5], small: 1 }, franklin: { axis: 'u', kerb: [895.2, 917.2], tram: [], cuts: us.slice(0, 3), lanes: [899, 902.6, 909.8, 913.4] },
     // Spencer Street and the blocks between it and King Street
     spencer: { axis: 'v', kerb: [-1177, -1153.6], tram: [-1170.6, -1163], cuts: vs, lanes: [-1173.8, -1159.8] },
     flindersP: { axis: 'u', kerb: [-289, -262.6], tram: [-282, -276], cuts: [-1166.8, -1030] }, flindersP2: { axis: 'u', kerb: [-289.5, -263], tram: [-281.4, -274.8], cuts: [-1068, -933.2] }, laneP: { axis: 'u', kerb: [-172, -156.6], tram: [], cuts: up, small: 1 },
@@ -592,7 +595,7 @@ function street(K, { pair, paint, land, grid }) {
   for (const [a, b] of [[-434, -416], [-411, -396], [-390, -368], [-340, -317], [-312, -296], [-279, -273], [-220, -202], [-114, -98], [-82, -56], [75, 87], [188, 211]]) for (const d of [-0.12, 0.12]) strip(a, 419.6 + d, b, 419.6 + d, 0.1);
   for (const [a, b] of [[-901, -847], [-805, -724]]) for (const d of [-0.12, 0.12]) strip(a, 422.5 + d, b, 422.5 + d, 0.1);
   // crossings, stop lines and signals
-  for (const [X, Y] of [...[S.flinders, S.collins, S.lonsdale, S.latrobe].flatMap((x) => [S.queen, S.elizabeth, S.swanston, S.russell].map((y) => [x, y])), [S.bourkeW, S.queen], [S.bourkeW, S.elizabeth], [S.bourkeE, S.swanston], [S.bourkeE, S.russell], ...[S.flindersE, S.collins, S.bourkeE2, S.lonsdaleE, S.latrobe].map((x) => [x, S.exhibition]), ...[S.collinsW, S.bourkeWW, S.lonsdaleW, S.latrobeW].map((x) => [x, S.william]), ...[S.flindersK, S.collinsK, S.bourkeK, S.lonsdaleK, S.latrobeK].map((x) => [x, S.king]), ...[S.flindersP, S.collinsP, S.bourkeP, S.lonsdaleP, S.latrobeP].map((x) => [x, S.spencer]), [S.flindersG, S.spring], [S.collinsG, S.spring], [S.bourkeG, S.spring], [S.lonsdaleG, S.springNN], [S.latrobeG, S.springNN]]) for (const i of [0, 1]) {
+  for (const [X, Y] of [...[S.flinders, S.collins, S.lonsdale, S.latrobe].flatMap((x) => [S.queen, S.elizabeth, S.swanston, S.russell].map((y) => [x, y])), [S.bourkeW, S.queen], [S.bourkeW, S.elizabeth], [S.bourkeE, S.swanston], [S.bourkeE, S.russell], ...[S.flindersE, S.collins, S.bourkeE2, S.lonsdaleE, S.latrobe].map((x) => [x, S.exhibition]), ...[S.collinsW, S.bourkeWW, S.lonsdaleW, S.latrobeW].map((x) => [x, S.william]), ...[S.flindersK, S.collinsK, S.bourkeK, S.lonsdaleK, S.latrobeK].map((x) => [x, S.king]), ...[S.flindersP, S.collinsP, S.bourkeP, S.lonsdaleP, S.latrobeP].map((x) => [x, S.spencer]), [S.flindersG, S.spring], [S.collinsG, S.spring], [S.bourkeG, S.spring], [S.lonsdaleG, S.springNN], [S.latrobeG, S.springNN], ...[S.queenN, S.elizabethN, S.swanstonN].map((y) => [S.beckett, y]), [S.franklin, S.queenN], [S.franklin, S.elizabethN]]) for (const i of [0, 1]) {
     const s = i ? 1 : -1, u = Y.kerb[i] + s, v = X.kerb[i] + s, [x0, x1] = X.kerb, [y0, y1] = Y.kerb, xm = (x0 + x1) / 2, ym = (y0 + y1) / 2;
     for (const d of [0, 3.2]) { strip(u + s * d, x0, u + s * d, x1, 0.16); strip(y0, v + s * d, y1, v + s * d, 0.16); }
     strip(u + s * 4.8, i ? x0 : xm, u + s * 4.8, i ? xm : x1, 0.4); strip(i ? ym : y0, v + s * 4.8, i ? y1 : ym, v + s * 4.8, 0.4);
@@ -655,6 +658,7 @@ function street(K, { pair, paint, land, grid }) {
   tram(-570, -39.8, 'u', 33, 0); tram(-560, 654.2, 'u', 33, 1); tram(-540, -274, 'u', 24, 1); tram(-575, 192.6, 'u', 33, 0);
   tram(560, -40.2, 'u', 33, 0); tram(610, 189.3, 'u', 33, 1); tram(691, 60, 'v', 33, 0); tram(694.2, -150, 'v', 24, 1); tram(560, 656.6, 'u', 24, 0);
   tram(-1050, -38.8, 'u', 33, 0); tram(-1000, 194.4, 'u', 33, 1); tram(-1090, 653.4, 'u', 24, 1); tram(-1165, 130, 'v', 33, 0); tram(-1168.8, -110, 'v', 24, 1);
+  tram(-237.2, 720, 'v', 33, 0); tram(-233.4, 850, 'v', 24, 1); tram(-7.6, 745, 'v', 33, 1); tram(-701, 850, 'v', 24, 1);
   tram(-800, -40.4, 'u', 33, 0); tram(-860, -273, 'u', 24, 1); tram(-770, 192.6, 'u', 33, 1); tram(-845, 655.6, 'u', 33, 0);
 }
 
