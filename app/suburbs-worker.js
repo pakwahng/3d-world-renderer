@@ -254,12 +254,21 @@ function blocks(d) {
 const JOBS = {
   near(d, cell) { const s = streets(d, cell); return { terrain: terrain(cell), ground: s.ground, roads: s.roads, bridges: bridges(d, cell), houses: houses(d), trees: trees(d), solid: d.no.slice() }; },
   mid(d, cell) { return { terrain: terrain(cell), boxes: boxes(d), trees: trees(d) }; },
+  // One set of numbers for 4 km of country, with a note of which part belongs to which square.
   far(d, cells) {
-    return cells.map((cell) => {
-      const own = {}, tag = `${cell[0]}_${cell[1]}_`;
+    const grow = (list, Type) => { const out = new Type(list.reduce((n, a) => n + a.length, 0)); let at = 0; for (const a of list) { out.set(a, at); at += a.length; } return out; };
+    const land = { pos: [], nor: [], uv: [], index: [] }, built = { pos: [], col: [] }, parts = [];
+    let points = 0, corners = 0, tris = 0;
+    for (const cell of cells) {
+      const own = {}, tag = `${cell[0]}_${cell[1]}_`, [a, b] = [((cell[0] % 4) + 4) % 4, ((cell[1] % 4) + 4) % 4];
       for (const k in d) if (k.startsWith(tag)) own[k.slice(tag.length)] = d[k];
-      return { cell, terrain: terrain(cell, true), blocks: blocks(own) };
-    });
+      const t = terrain(cell, true), s = blocks(own), move = (p) => { for (let k = 0; k < p.length; k += 3) { p[k] += a * 1000; p[k + 2] -= b * 1000; } return p; };
+      for (let k = 0; k < t.uv.length; k += 2) { t.uv[k] = (t.uv[k] + a) / 4; t.uv[k + 1] = (t.uv[k + 1] + b) / 4; }
+      parts.push({ land: [corners, t.index.length], built: s ? [tris, s.pos.length / 3] : null });
+      land.pos.push(move(t.pos)); land.nor.push(t.nor); land.uv.push(t.uv); land.index.push(t.index.map((k) => k + points)); points += t.pos.length / 3; corners += t.index.length;
+      if (s) { built.pos.push(move(s.pos)); built.col.push(s.col); tris += s.pos.length / 3; }
+    }
+    return { parts, land: { pos: grow(land.pos, Float32Array), nor: grow(land.nor, Float32Array), uv: grow(land.uv, Float32Array), index: grow(land.index, Uint32Array) }, built: tris ? { pos: grow(built.pos, Float32Array), col: grow(built.col, Uint8Array) } : null };
   },
 };
 

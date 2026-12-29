@@ -21,7 +21,7 @@ LOT = (157, 160, 140)
 WIDTH = dict(motorway=11, trunk=11, primary=13, secondary=12, tertiary=10, residential=7.4, unclassified=7.4, living_street=5.5, service=4, pedestrian=6, track=3.5, footway=1.8, path=1.8, cycleway=2.4, steps=2, unknown=4)
 ONEWAY = dict(motorway=11, trunk=10, primary=8, secondary=7.5, tertiary=6.5, residential=6, unclassified=6)
 KINDS = ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'residential', 'unclassified', 'living_street', 'service', 'pedestrian', 'track', 'footway', 'path', 'cycleway', 'steps', 'unknown', 'rail', 'tram']
-TALL_DECK = {'Bolte Bridge': 27, 'West Gate Bridge': 55}
+TALL_DECK = [(-3100, -420, 420, 27), (-6120, -1330, 700, 55)]      # Bolte and West Gate Bridges: middle, half length, height of the road
 
 
 def pack(path, arrays, more=None):
@@ -109,7 +109,8 @@ def load():
     have = drawn_mask(); done = centre & ((cover > .3) | have(c)) | shapely.contains_xy(HOLE, c[:, 0], c[:, 1])
     m = ~(h > 0) & (fl > 0); h[m] = fl[m] * 3.15 + 1.2; how[m] = 3
     rng = np.random.default_rng(7); r = rng.random(len(g)); r2 = rng.random(len(g))
-    seen = np.array([np.nan if ar < 450 else sample(top, -half, -half, STEP, x, y) for ar, (x, y) in zip(area, c)]) - gz(c[:, 0], c[:, 1])
+    # against the ground model and against its own surroundings, so a school on a hill is not a tower
+    near = nd.percentile_filter(top, 25, size=9); seen = sample(top, -half, -half, STEP, c[:, 0], c[:, 1]); seen = seen - np.maximum(gz(c[:, 0], c[:, 1]), sample(near, -half, -half, STEP, c[:, 0], c[:, 1]))
     m = ~(h > 0) & (area > 450); h[m] = np.clip(seen[m] * 1.1, 4.5, 60); how[m] = 4
     m = ~(h > 0); how[m] = 0; h[m] = np.where(area[m] < 45, 2.7 + r[m] * .5, np.where(r[m] < .28, 7.2 + r2[m] * 1.2, 4.9 + r2[m] * 1.0)); h[np.isin(cls, ['garage', 'shed', 'carport', 'roof'])] = np.minimum(h[np.isin(cls, ['garage', 'shed', 'carport', 'roof'])], 4)
     h = np.clip(h, 2.4, 320)
@@ -136,6 +137,8 @@ def load():
         s = to(shapely.make_valid(shapely.from_wkb(q['geometry'])))
         for p in getattr(s, 'geoms', [s]):
             if p.geom_type == 'Polygon' and p.area > 60 and p.intersects(lim): areas.append((5, p))
+    for q in pq.read_table(RAW + 'infrastructure.parquet', columns=['geometry', 'class'], filters=[('class', 'in', ['runway', 'taxiway'])]).to_pylist():
+        s = to(shapely.from_wkb(q['geometry'])); s = s if 'Polygon' in s.geom_type else s.buffer(20 if q['class'] == 'runway' else 7.5, cap_style='flat'); areas += [(9, p) for p in getattr(shapely.make_valid(s), 'geoms', [s]) if p.geom_type == 'Polygon' and p.intersects(lim)]
     for p in water_shapes():
         s = to(p)
         s = shapely.make_valid(s).intersection(lim)
@@ -213,7 +216,10 @@ def lines(D):
         for q, e in G[p]:
             if d + e < dist.get(q, 1e9): dist[q] = d + e; heapq.heappush(heap, (d + e, q))
     for r in deck:
-        c = np.array(r['line'].coords); d = np.array([dist.get(key(p), 40.) for p in c]); H = next((v for n, v in TALL_DECK.items() if n in r['name']), 6. * r['up']); z = sample(D['banks'], -half, -half, STEP, c[:, 0], c[:, 1])
+        c = np.array(r['line'].coords); d = np.array([dist.get(key(p), 40.) for p in c]); H = np.full(len(c), 6. * r['up'])
+        if r['k'] < 2:
+            for x, y, wide, high in TALL_DECK: s = np.clip(1.5 - np.hypot(c[:, 0] - x, c[:, 1] - y) / wide, 0, 1); H = H + (high - 6 * r['up']) * s * s * (3 - 2 * s)
+        z = sample(D['banks'], -half, -half, STEP, c[:, 0], c[:, 1])
         s = np.clip(d * .055, 0, H); s = np.where(s > H - 1.5, H - 1.5 * np.exp(-(s - H + 1.5) / 1.5), s); r['z'] = np.round(z + s + .1, 2)
     joins = [spot[k] for k, v in meet.items() if v >= 1.5]; print('roads', len(R), 'of them on bridges', len(deck)); return R, np.array(joins)
 
@@ -233,7 +239,7 @@ def cell(ij):
     if room.area < 1: return None
     half = D['half']; rng = np.random.default_rng((i + 500) * 1000 + j + 500); gz = lambda x, y: sample(D['T'], -half, -half, STEP, x, y); A = {}; c = D['c']
     # ---- ground pieces ----
-    V, I, K = [], [], []; n = 0; rank = [1, 3, 2, 4, 5, 6, 0]; found = [(k, p.intersection(room.buffer(1, join_style='mitre'))) for k, p in [D['areas'][q] for q in D['areas_tree'].query(room, predicate='intersects')]]
+    V, I, K = [], [], []; n = 0; rank = [1, 3, 2, 4, 5, 6, 9, 0]; found = [(k, p.intersection(room.buffer(1, join_style='mitre'))) for k, p in [D['areas'][q] for q in D['areas_tree'].query(room, predicate='intersects')]]
     found = [(k, q) for k, p in found for q in polys(p)]; found.sort(key=lambda q: (rank.index(q[0]), -q[1].area))
     for k, p in found:
         p = p.simplify(.3)
@@ -307,7 +313,7 @@ def cell(ij):
     for k, p in found:
         if k in (1, 3) and p.area > 300:
             m = int(p.area / (110 if k == 3 else 900)); l, b, r_, t_ = p.bounds; q = rng.random((m * 2, 2)) * [r_ - l, t_ - b] + [l, b]; q = q[shapely.contains_xy(p, q[:, 0], q[:, 1])][:m]; made += [(x, y, 7 + rng.random() * 9, 0, rng.integers(0, 3)) for x, y in q]
-    yard = rng.random((900, 2)) * CELL + o; yard = yard[shapely.contains_xy(room, yard[:, 0], yard[:, 1])]; green = [p for k, p in found if k != 0]; g = shapely.union_all(green) if green else shapely.Polygon(); yard = yard[~shapely.contains_xy(g, yard[:, 0], yard[:, 1])]; made += [(x, y, 4 + rng.random() * 5, 0, rng.integers(0, 3)) for x, y in yard]
+    yard = rng.random((900, 2)) * CELL + o; lived = nd.zoom(nd.binary_dilation(built[::10, ::10], iterations=4).astype('u1'), 10, order=0) > 0; yard = yard[lived[(yard[:, 1] - o[1]).astype(int), (yard[:, 0] - o[0]).astype(int)]]; yard = yard[shapely.contains_xy(room, yard[:, 0], yard[:, 1])]; green = [p for k, p in found if k != 0]; g = shapely.union_all(green) if green else shapely.Polygon(); yard = yard[~shapely.contains_xy(g, yard[:, 0], yard[:, 1])]; made += [(x, y, 4 + rng.random() * 5, 0, rng.integers(0, 3)) for x, y in yard]
     used = np.zeros((126, 126), bool); out = []
     for q, own in [(r, 1) for r in t] + [(r, 0) for r in made]:
         x, y = q[0] - o[0], q[1] - o[1]
@@ -375,9 +381,10 @@ def main():
     hoods = []
     t = pq.read_table(RAW + 'division_area.parquet', columns=['geometry', 'names', 'subtype', 'class'])
     for r in t.to_pylist():
-        if r['subtype'] != 'macrohood' or r['class'] != 'land': continue
-        g = shapely.transform(shapely.from_wkb(r['geometry']), lambda c: ll2m(c) - [OX, OY]); g = max(getattr(g, 'geoms', [g]), key=lambda p: p.area); q = g.representative_point() if not g.contains(g.centroid) else g.centroid
-        if g.distance(shapely.Point(0, 0)) < reach: s = np.array(g.simplify(12).exterior.coords); hoods.append([r['names']['primary'], round(q.x), round(q.y), np.round(s).astype(int).reshape(-1).tolist()])
+        if r['subtype'] not in ('macrohood', 'locality') or r['class'] != 'land': continue
+        g = shapely.transform(shapely.from_wkb(r['geometry']), lambda c: ll2m(c) - [OX, OY]); g = max(getattr(g, 'geoms', [g]), key=lambda p: p.area); g = shapely.make_valid(g) if not g.is_valid else g; q = g.representative_point() if not g.contains(g.centroid) else g.centroid
+        if g.area > 8e7 or r['names']['primary'] in {h[0] for h in hoods}: continue
+        if g.distance(shapely.Point(0, 0)) < reach: s = np.array(g.simplify(25).exterior.coords); hoods.append([r['names']['primary'], round(q.x), round(q.y), np.round(s).astype(int).reshape(-1).tolist()])
     json.dump(dict(reach=reach, half=int(D['half']), cell=CELL, hole=PAVED, walls=WALLS, roofs=ROOFS, paint=PAINT, lot=LOT, kinds=KINDS, cells=sorted([*g['ij']] for g in got), hoods=hoods), open(OUT + 'index.json', 'w'), separators=(',', ':'), ensure_ascii=False)
     print('squares', len(got), 'buildings', sum(g['n'] for g in got), 'trees mapped and all', np.sum([g['trees'] for g in got], 0), 'most triangles in a square', max(g['tris'] for g in got))
     kb = lambda n, e: sum(os.path.getsize(f'{OUT}{n}/{f}') for f in os.listdir(OUT + n) if f.endswith(e)) / 1e6

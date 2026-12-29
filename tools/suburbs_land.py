@@ -43,21 +43,23 @@ def main():
     n = 2 * half // STEP + 1; ax = np.arange(n) * STEP - half; X, Y = np.meshgrid(ax, ax)
     back = Transformer.from_crs(28355, 4326, always_xy=True)
     lon, lat = back.transform(X + 319000 + OX, Y + 5813000 + OY)
-    tif = np.vstack([tifffile.imread(RAW + 'cop.tif'), tifffile.imread(RAW + 'cop39.tif')]).astype('f4')
+    tif = np.block([[tifffile.imread(RAW + 'cop.tif'), tifffile.imread(RAW + 'cop145.tif')], [tifffile.imread(RAW + 'cop39.tif'), tifffile.imread(RAW + 'cop39145.tif')]]).astype('f4')
     r, c = (-37 - lat) * 3600 - .5, (lon - 144) * 3600 - .5
     top = nd.map_coordinates(tif, [r, c], order=1)                        # roofs and treetops
-    low = nd.gaussian_filter(nd.grey_opening(nd.median_filter(top, 3), size=(9, 9)), 2.5)
+    mid = nd.median_filter(top, 3); low = nd.grey_opening(mid, size=(9, 9))
+    low = nd.gaussian_filter(low, 2.5) + nd.gaussian_filter(mid - low, 12)                    # hands broad hilltops back
     # water first, so banks do not pull levels about
-    wet = Image.new('L', (n, n), 0); d = ImageDraw.Draw(wet); lakes = []
+    lakes = []
     window = shapely.box(-half, -half, half, half)
     for p in water_shapes():
         q = shapely.Polygon(world(p.exterior.coords), [world(h.coords) for h in p.interiors]).buffer(0).intersection(window)
         for a in getattr(q, 'geoms', [q]):
             if a.geom_type != 'Polygon' or a.area < 1500: continue
-            im = Image.new('L', (n, n), 0); e = ImageDraw.Draw(im); e.polygon([tuple(v) for v in (np.array(a.exterior.coords) + half) / STEP], fill=1)
-            for h in a.interiors: e.polygon([tuple(v) for v in (np.array(h.coords) + half) / STEP], fill=0)
-            m = np.array(im) > 0
-            if m.any(): lakes.append(m)
+            l, b, r_, t = a.bounds; i0, j0 = int((l + half) // STEP), int((b + half) // STEP); w, h_ = int((r_ - l) // STEP) + 3, int((t - b) // STEP) + 3; o = np.array([i0, j0])
+            im = Image.new('L', (w, h_), 0); e = ImageDraw.Draw(im); e.polygon([tuple(v) for v in (np.array(a.exterior.coords) + half) / STEP - o], fill=1)
+            for h in a.interiors: e.polygon([tuple(v) for v in (np.array(h.coords) + half) / STEP - o], fill=0)
+            y, x = np.nonzero(np.array(im)); y, x = y + j0, x + i0; ok = (x < n) & (y < n)
+            if ok.any(): lakes.append(y[ok] * n + x[ok])
     # ground the council measured
     f = json.load(open(RAW + 'fp.geojson'))['features']
     at = np.array([[q['properties']['geo_point_2d']['lon'], q['properties']['geo_point_2d']['lat']] for q in f if q['properties']['footprint_type'] == 'Structure'])
@@ -83,14 +85,16 @@ def main():
     T = T * (1 - w) + C * w
     # flat water, with the bank's level carried across for bridges to start from
     dry = np.ones((n, n), bool)
-    for m in lakes: dry &= ~m
+    for m in lakes: dry.flat[m] = False
     ix = nd.distance_transform_edt(~dry, return_distances=False, return_indices=True); banks = nd.gaussian_filter(np.where(dry, T, T[tuple(ix)]), 1.5); banks = np.where(dry, T, banks)
-    for m in sorted(lakes, key=lambda m: -m.sum()):
-        z = np.percentile(T[m], 20); z = 0.3 if z < 2.2 else z; T[m & ~paved] = z
+    for m in sorted(lakes, key=lambda m: -len(m)):
+        z = np.percentile(T.flat[m], 20); z = 0.3 if z < 2.2 else z; T.flat[m[~paved.flat[m]]] = z
     print('heights', T.min().round(1), T.max().round(1), 'grid', n)
     np.savez(RAW + 'land.npz', T=T.astype('f4'), banks=banks.astype('f4'), top=top.astype('f4'), half=half)
     os.makedirs(CITY + 'suburbs', exist_ok=True)
-    q = np.round(T * 20).astype('<i2'); open(CITY + 'suburbs/land.bin', 'wb').write(gzip.compress(struct.pack('<II', n, STEP) + np.diff(q, axis=1, prepend=q[:, :1] * 0).astype('<i2').tobytes(), 9))
+    # each height as the surprise after its three neighbours, high bytes apart from low ones: a third of the size
+    q = np.round(T * 20).astype('i4'); q = np.diff(np.diff(q, axis=1, prepend=0), axis=0, prepend=0).astype('<i2').tobytes()
+    out = gzip.compress(struct.pack('<II', n, STEP) + q[0::2] + q[1::2], 9, mtime=0); open(CITY + 'suburbs/land.bin', 'wb').write(out); print('land.bin KB', len(out) // 1000)
     v = np.clip((T + 2) * 4, 0, 255).astype('u1'); Image.fromarray(v[::-1]).save(RAW + 'land.png')
 
 

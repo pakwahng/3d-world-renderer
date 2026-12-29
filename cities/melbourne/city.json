@@ -295,6 +295,154 @@
    "back": 900,
    "high": 260,
    "up": 30
+  },
+  {
+   "name": "West Gate Bridge",
+   "x": -6030,
+   "z": 1764,
+   "from": 150,
+   "back": 1500,
+   "high": 330,
+   "up": 30
+  },
+  {
+   "name": "Williamstown",
+   "x": -5862,
+   "z": 5335,
+   "from": 60,
+   "back": 900,
+   "high": 320,
+   "up": 0,
+   "street": [
+    -6167,
+    5442,
+    20
+   ]
+  },
+  {
+   "name": "Footscray",
+   "x": -5795,
+   "z": -1494,
+   "from": 170,
+   "back": 600,
+   "high": 260,
+   "up": 0,
+   "street": [
+    -5930,
+    -1602,
+    0
+   ]
+  },
+  {
+   "name": "Flemington Racecourse",
+   "x": -4851,
+   "z": -2626,
+   "from": 160,
+   "back": 1100,
+   "high": 380,
+   "up": 0
+  },
+  {
+   "name": "St Kilda",
+   "x": 970,
+   "z": 5806,
+   "from": 230,
+   "back": 800,
+   "high": 280,
+   "up": 0,
+   "street": [
+    1145,
+    5758,
+    130
+   ]
+  },
+  {
+   "name": "Brighton Beach",
+   "x": 1968,
+   "z": 11269,
+   "from": 230,
+   "back": 900,
+   "high": 300,
+   "up": 0
+  },
+  {
+   "name": "Chadstone",
+   "x": 10425,
+   "z": 7671,
+   "from": 200,
+   "back": 900,
+   "high": 350,
+   "up": 0
+  },
+  {
+   "name": "Box Hill",
+   "x": 13705,
+   "z": 144,
+   "from": 200,
+   "back": 700,
+   "high": 300,
+   "up": 20,
+   "street": [
+    13835,
+    31,
+    0
+   ]
+  },
+  {
+   "name": "Heidelberg",
+   "x": 8190,
+   "z": -6737,
+   "from": 200,
+   "back": 800,
+   "high": 320,
+   "up": 0,
+   "street": [
+    8631,
+    -6746,
+    0
+   ]
+  },
+  {
+   "name": "Preston",
+   "x": 3221,
+   "z": -8297,
+   "from": 190,
+   "back": 800,
+   "high": 300,
+   "up": 0,
+   "street": [
+    3133,
+    -8295,
+    0
+   ]
+  },
+  {
+   "name": "Essendon",
+   "x": -4680,
+   "z": -6793,
+   "from": 170,
+   "back": 800,
+   "high": 300,
+   "up": 0,
+   "street": [
+    -4416,
+    -6799,
+    0
+   ]
+  },
+  {
+   "name": "Sunshine",
+   "x": -11903,
+   "z": -2743,
+   "from": 120,
+   "back": 800,
+   "high": 300,
+   "up": 0,
+   "street": [
+    -11910,
+    -3076,
+    0
+   ]
   }
  ],
  "suburbs": {

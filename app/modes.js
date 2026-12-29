@@ -234,7 +234,7 @@ export class Walk {
     // Landing off-street usually means a rooftop or a building site, so start from the nearest street.
     const lanes = (r) => r.d + (r.kind === 'service' ? 40 : 0);
     const [road] = this.ground.nearRoads(spot.x, spot.z, 90).filter((r) => !this.ground.blocked(r.x, r.z)).sort((p, q) => lanes(p) - lanes(q));
-    if (road && road.d > 14) spot = { x: road.x, z: road.z, heading: spot.heading };
+    if (road && road.d > (this.ground.paved(spot.x, spot.z) ? 14 : 5)) spot = { x: road.x, z: road.z, heading: spot.heading };
     let at = null;
     for (let r = 0; r < 60 && !at; r += 2) for (let a = 0; a < 6.28; a += 0.5) {
       const x = spot.x + Math.cos(a) * r, z = spot.z + Math.sin(a) * r;
