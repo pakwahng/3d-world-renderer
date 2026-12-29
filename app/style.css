@@ -31,7 +31,7 @@ header button:hover, #touch-view:hover, #places button:hover { background: var(-
 #modes { position: fixed; left: 50%; bottom: var(--base); transform: translateX(-50%); display: flex; background: var(--stone); border-radius: 8px; padding: 4px; }
 #modes button { min-width: 84px; border-radius: 5px; }
 #modes button:hover { background: var(--stone-2); }
-#modes [aria-pressed=true], #detail [aria-pressed=true] { background: var(--yellow); color: #14181a; }
+#modes [aria-pressed=true], #detail [aria-pressed=true], #look [aria-pressed=true] { background: var(--yellow); color: #14181a; }
 #hint { position: fixed; left: 50%; bottom: calc(var(--base) + 62px); transform: translateX(-50%); margin: 0; padding: 4px 12px; background: #1d2327d9; border-radius: 5px; font-size: 15px; white-space: nowrap; transition: opacity .5s; pointer-events: none; }
 #hint.gone { opacity: 0; }
 
@@ -59,7 +59,9 @@ dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 18px; margin: 0; }
 dt { font-weight: 600; } dd { margin: 0; color: var(--quiet); }
 dialog h1:focus { outline: none; }
 @media (pointer: coarse) { #keys { display: none; } }
-#detail { display: flex; gap: 6px; } #detail button { background: var(--stone-2); border-radius: 5px; }
+#detail, #look { display: flex; gap: 6px; } #look[hidden] { display: none; }
+[data-look=drawn] .scan-only, [data-look=scan] .drawn-only { display: none; }
+#detail button, #look button { background: var(--stone-2); border-radius: 5px; }
 dialog form { margin-top: 20px; } dialog form button { background: var(--stone-2); border-radius: 5px; }
 
 @media (max-width: 860px) {

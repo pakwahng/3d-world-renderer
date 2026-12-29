@@ -10,7 +10,7 @@ The site is plain files: no build step and no server. GitHub Pages serves this r
 
 | Folder | What is in it |
 | --- | --- |
-| `index.html`, `app/` | The viewer: tile streaming, streets, and the fly, drive and walk modes |
+| `index.html`, `app/` | The viewer. `drawn.js`, `facade.js` and `crowns.js` make the drawn city, `tiles.js`, `street.js` and `trees.js` the photo scan, and `modes.js` flying, driving and walking |
 | `cities/<id>/` | One city's data, already converted for the web |
 | `tools/` | The Python scripts that turn public data into `cities/<id>/` |
 | `vendor/` | three.js and fonts, so nothing loads from another site |
@@ -21,7 +21,17 @@ To run it on your own computer, serve the folder and open the address it prints:
 python3 -m http.server 8000
 ```
 
-Links can open at a spot: `?mode=drive&at=x,z,heading`, in metres from the city centre (east, south) and degrees.
+Links can open at a spot: `?mode=drive&at=x,z,heading`, in metres from the city centre (east, south) and degrees. Add `look=scan` for the photo scan or `look=drawn` for the drawn city.
+
+## The two looks
+
+**Drawn**, the default, builds the city from flat-coloured shapes with sun and shadow:
+
+- Every building is raised from its surveyed roof outlines (`tools/draw_city.py`). Wall, glass and roof colours are sampled from the scan (`tools/drawn_colours.py`), and the windows are typical patterns, not the real ones.
+- The 192 street fronts on Flinders Street, Flinders Lane, Collins, Swanston and Elizabeth Streets near the station are described one by one in `tools/melbourne_fronts.py`, read by eye from the scan. To correct one, edit its line and run `tools/draw_city.py` again.
+- The station, St Paul's, Federation Square, the Town Hall tower and a few other towers are modelled in `cities/melbourne/landmarks.js`, with the trams, lamps, signals and road lines.
+
+**Photo scan** is the council's 2018 textured mesh. Choose either one under About.
 
 ## Where Melbourne comes from
 
@@ -33,7 +43,7 @@ Links can open at a spot: `?mode=drive&at=x,z,heading`, in metres from the city 
 | Where each tree stands and what kind it is | City of Melbourne Urban Forest | CC BY 4.0 |
 | Street and building names, tram lines, water | OpenStreetMap contributors through Overture Maps, 2026-12-16 release | ODbL |
 
-The council data was cropped, compressed and combined. Within about 250 m of the viewer the scan's own road surface, with its frozen traffic, is replaced by the surveyed paving, and three more things change:
+The council data was cropped, compressed and combined. In the photo scan, within about 250 m of the viewer the scan's own road surface, with its frozen traffic, is replaced by the surveyed paving, and three more things change:
 
 - Walls that sagged in the scan are moved on to the surveyed wall lines (`tools/tidy.py`). Their pictures are still the scan's.
 - Trees are cleared from the scan and drawn again at their surveyed spots, at the height and spread the scan measured (`tools/trees.py`, `app/trees.js`). Trees planted since the scan are drawn small.
@@ -54,6 +64,8 @@ python tools/trees.py
 python tools/newer.py
 python tools/bake_tiles.py
 python tools/extras.py
+python tools/drawn_colours.py
+python tools/draw_city.py
 python tools/index_city.py
 ```
 

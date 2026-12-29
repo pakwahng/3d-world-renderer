@@ -1,0 +1,365 @@
+// The landmarks around Flinders Street Station, modelled by hand.
+// Everything is placed on the city grid: u runs east along Collins Street, v north up Swanston Street.
+import * as THREE from 'three';
+import { Board, drawFront, rgb, shade } from '../../app/facade.js';
+
+const CREAM = '#dcc592', PALE = '#e8d6a8', BRICK = '#8f4a3a', COPPER = '#7fa592', LEAD = '#8f959a', WHITE = '#e6e5df';
+
+function kit({ pair, grid }) {
+  const cs = Math.cos(grid), sn = Math.sin(grid), at = (u, v) => [u * cs - v * sn, u * sn + v * cs];
+  // A board from (u0, v0) to (u1, v1), left end first as seen by someone facing it.
+  const board = (u0, v0, u1, v1) => {
+    const p = at(u0, v0), q = at(u1, v1), dx = q[0] - p[0], dz = p[1] - q[1], W = Math.hypot(dx, dz), t = [dx / W, dz / W];
+    const b = new Board(...pair((p[0] + q[0]) / 2, (p[1] + q[1]) / 2), [p[0], -p[1]], t, [-t[1], t[0]]);
+    b.W = W;
+    return b;
+  };
+  let count = 900;
+  const front = (u0, v0, u1, v1, c, k, more = {}) => drawFront(null, null, { board: board(u0, v0, u1, v1), c, k, g: [9.6, 9.6, 9.6, 9.6, 9.6], ...more }, count++);
+  // Straight walls and a flat top over an outline that runs anticlockwise.
+  const mass = (ring, z0, z1, wall, roof = wall) => {
+    const [cu, cv] = ring.reduce((s, p) => [s[0] + p[0] / ring.length, s[1] + p[1] / ring.length], [0, 0]), [solid] = pair(...at(cu, cv));
+    const P = (p, z) => { const [x, y] = at(p[0], p[1]); return [x, z, -y]; };
+    if (wall) ring.forEach((p, k) => { const q = ring[(k + 1) % ring.length]; solid.face([P(p, z0), P(q, z0), P(q, z1), P(p, z1)], rgb(wall)); });
+    const flat = ring.map(([u, v]) => new THREE.Vector2(u, v));
+    if (roof) for (const t of THREE.ShapeUtils.triangulateShape(flat, [])) solid.face(t.map((k) => P(ring[k], z1)), rgb(roof), [0, 1, 0]);
+  };
+  const block = (u0, u1, v0, v1, z0, z1, wall, roof) => mass([[u0, v0], [u1, v0], [u1, v1], [u0, v1]], z0, z1, wall, roof);
+  // A pitched roof with its ridge along 'u' or 'v', and gable ends in the wall colour.
+  const pitch = (u0, u1, v0, v1, eave, ridge, along, colour, wall) => {
+    const [solid] = pair(...at((u0 + u1) / 2, (v0 + v1) / 2)), P = (u, v, z) => { const [x, y] = at(u, v); return [x, z, -y]; }, c = rgb(colour), w = wall && rgb(wall);
+    if (along === 'v') {
+      const m = (u0 + u1) / 2;
+      solid.face([P(u0, v1, eave), P(u0, v0, eave), P(m, v0, ridge), P(m, v1, ridge)], c); solid.face([P(u1, v0, eave), P(u1, v1, eave), P(m, v1, ridge), P(m, v0, ridge)], c);
+      if (w) { solid.face([P(u0, v0, eave), P(u1, v0, eave), P(m, v0, ridge)], w); solid.face([P(u1, v1, eave), P(u0, v1, eave), P(m, v1, ridge)], w); }
+    } else {
+      const m = (v0 + v1) / 2;
+      solid.face([P(u0, v0, eave), P(u1, v0, eave), P(u1, m, ridge), P(u0, m, ridge)], c); solid.face([P(u1, v1, eave), P(u0, v1, eave), P(u0, m, ridge), P(u1, m, ridge)], c);
+      if (w) { solid.face([P(u1, v0, eave), P(u1, v1, eave), P(u1, m, ridge)], w); solid.face([P(u0, v1, eave), P(u0, v0, eave), P(u0, m, ridge)], w); }
+    }
+  };
+  // Something round, or many-sided, standing at a point.
+  const round = (u, v, profile, colour, sides = 24, from = 0) => { const b = board(u, v, u + 1, v); b.turned(0, 0, profile, colour, sides, Math.PI * 2, from); return b; };
+  // The four faces of a square tower, each handed to fn as a board.
+  const four = (u, v, half, fn, turn = 0) => { for (let k = 0; k < 4; k++) { const a = turn + k * Math.PI / 2, nx = Math.sin(a), ny = Math.cos(a); fn(board(u + nx * half + ny * half, v + ny * half - nx * half, u + nx * half - ny * half, v + ny * half + nx * half), k); } };
+  const north = (a, b, v, c, k, o) => front(b, v, a, v, c, k, o), south = (a, b, v, c, k, o) => front(a, v, b, v, c, k, o), east = (a, b, u, c, k, o) => front(u, a, u, b, c, k, o), west = (a, b, u, c, k, o) => front(u, b, u, a, c, k, o);
+  return { at, board, front, mass, block, pitch, round, four, north, south, east, west };
+}
+
+const dome = (r, z, high, power = 1) => Array.from({ length: 9 }, (_, n) => { const a = n / 8 * Math.PI / 2; return [n === 8 ? 0.001 : r * Math.cos(a) ** power, z + high * Math.sin(a)]; });
+
+function station(K, shapes) {
+  const { north, south, east, west, front, block, mass, round, four, board } = K, V = -290.6;
+  for (const [, z1, ring] of shapes) {
+    if (z1 > 26 && z1 < 27.5) mass(ring, 9, 26.4, CREAM, '#b9b2a2');
+    else if (Math.abs(z1 - 10.4) < 0.2) mass(ring.map(([u, v]) => [u, Math.min(v, u < -46 ? -291.4 : v)]), 3.5, 10.2, '#4d5256', '#a3a49e');
+    else if (Math.abs(z1 - 15.2) < 0.2 && ring.length > 8) { mass(ring, 10, 13.6, '#565c60', null); mass(ring, 13.6, 15.2, '#c9c9c2', '#bdbdb6'); }
+    else if (Math.abs(z1 - 18) < 0.2) { mass(ring.map(([u, v]) => [u > -24 ? u - 4 : u, v]), 9, 16, '#3a4347', null); mass(ring, 15.4, 17.6, WHITE, '#d9d9d2'); }
+    else if (z1 < 16) mass(ring, 10, z1, '#9aa09c', '#8f9592');
+  }
+  for (let v = -404; v > -418; v -= 1e3) block(-23.4, -22.6, v, v + 0.8, 9, 15.5, WHITE);
+  for (let v = -324; v > -418; v -= 8) block(-21.9, -21.4, v, v + 0.5, 9, 15.6, '#d5d6d2');
+  // long skylights and seams over the platforms
+  for (const v of [-318, -326, -334, -342, -350, -358, -366]) { block(-258, -94, v - 1.2, v + 1.2, 10.2, 11, '#c9ccc8', '#d7dad6'); }
+  const arch = { t: 'a', trim: PALE, c: BRICK, g: 2, frame: 0.8 };
+  const brick = (n) => [['b', null, 11.4, { c: CREAM }], ['w', 11.4, 14.8, { n, r: 1, ww: 0.46, wh: 0.78, c: BRICK, trim: PALE, g: 2 }], ['b', 14.8, 15.9, { c: CREAM, d: 0.45 }], ['w', 15.9, 20.2, { n, r: 1, ww: 0.46, wh: 0.72, c: BRICK, trim: PALE, g: 2 }], ['b', 20.2, 20.9, { c: PALE, d: 0.42 }], ['w', 20.9, 24.6, { n, r: 1, ww: 0.46, wh: 0.76, ...arch }], ['co', 24.6, 26.8, { c: CREAM, d: 0.9 }]];
+  const stone = [['b', null, 11.2, {}], ['w', 11.2, 15, { n: 3, r: 1, ww: 0.6, wh: 0.76, g: 1 }], ['b', 15, 16, { d: 0.5, c: PALE }], ['arch', 16, 20.9, { w: 5, c: PALE }], ['w', 20.9, 24.8, { n: 3, r: 1, ww: 0.44, wh: 0.7, t: 'a' }], ['b', 24.8, 26.2, {}], ['gable', 26.2, 28.2, { w: 7.6, at: 0.5, round: 1 }]];
+  const pavilion = [['b', null, 11.2, {}], ['w', 11.2, 15.4, { n: 3, r: 1, ww: 0.5, wh: 0.76, c: BRICK, pc: PALE, trim: PALE }], ['b', 15.4, 16.2, { d: 0.5 }], ['w', 16.2, 19.6, { n: 3, r: 1, ww: 0.54, wh: 0.8, c: BRICK, pc: PALE, trim: PALE }], ['arch', 19.6, 24.6, { w: 5.2, c: PALE }], ['co', 24.6, 26.6, { d: 0.9 }], ['b', 26.6, 28.4, {}]];
+  const grand = [['b', null, 10.8, {}], ['arch', 10.8, 15.2, { w: 9.6, c: PALE }], ['b', 15.2, 16, { d: 0.5, c: PALE }], ['w', 16, 20.6, { n: 4, r: 1, ww: 0.46, wh: 0.76, c: BRICK, trim: PALE, g: 2 }], ['w', 20.6, 24.6, { n: 4, r: 1, ww: 0.46, wh: 0.72, ...arch }], ['co', 24.6, 26.6, { d: 0.9 }], ['bal', 26.6, 28.2, {}]];
+  const plain = [['b', null, 11.4, { c: '#8d8a80' }], ['w', 11.4, 24.6, { n: 9, r: 3, ww: 0.44, wh: 0.58, c: BRICK, trim: PALE, g: 2 }], ['co', 24.6, 26.8, { c: CREAM, d: 0.8 }]];
+  const run = [[-60.4, -51.7, pavilion], [-73, -60.4, brick(4)], [-81.3, -73, stone], [-100, -81.3, brick(6)], [-108.5, -100, stone], [-121.2, -108.5, brick(4)], [-129.3, -121.2, pavilion], [-142.4, -129.3, grand], [-150.6, -142.4, pavilion], [-163.2, -150.6, brick(4)], [-171, -163.2, stone], [-190.3, -171, brick(6)], [-198.5, -190.3, stone], [-211.8, -198.5, brick(4)], [-219, -211.8, pavilion], [-232, -219, grand], [-241.9, -232, pavilion], [-254.3, -241.9, grand], [-262.5, -254.3, pavilion], [-291, -262.5, plain]];
+  for (const [a, b, k] of run) {
+    north(a, b, V + (k === pavilion ? 0.7 : k === stone ? 0.35 : 0), CREAM, k);
+    south(a, b, -304.1 + (a > -61 ? 1.9 : 0), CREAM, k === stone || k === pavilion ? brick(3) : k === grand ? brick(5) : k);
+  }
+  west(-304, -291.2, -291.3, CREAM, brick(4));
+  // little copper roofs on the pavilions
+  for (const u of [-56, -125.2, -146.5, -215.4, -258.4]) {
+    block(u - 3.9, u + 3.9, -299.4, -291.6, 26.4, 28.6, CREAM, '#b9b2a2');
+    for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) round(u + a * 3.5, -295.5 + b * 3.5, [[0.6, 28.2], [0.6, 29.8], [0.75, 30], [0.001, 31]], PALE, 8);
+    round(u, -295.5, [[3.3, 28.4], [3.3, 29.6], [3.5, 29.8], ...dome(3.4, 29.8, 3.6, 0.9).slice(0, 7), [0.5, 33.6], [0.4, 34.4], [0.001, 35.2]], COPPER, 16);
+  }
+  for (const u of [-79.5, -194]) block(u - 4, u + 4, -300.2, -295.3, 26.4, 30, BRICK, '#a79f92');
+  // the clock tower over Elizabeth Street
+  const cu = -236.9, cv = -295.7;
+  block(cu - 4.7, cu + 4.7, cv - 4.7, cv + 4.7, 26, 36.6, CREAM, null);
+  four(cu, cv, 4.7, (b) => {
+    for (let z = 27.4; z < 36; z += 1.6) b.box(-0.05, b.W + 0.05, z, z + 0.75, 0, 0.12, BRICK);
+    b.box(0, 1.5, 26, 36.6, 0, 0.3, CREAM); b.box(b.W - 1.5, b.W, 26, 36.6, 0, 0.3, CREAM);
+    for (const x of [-1.6, 0, 1.6]) b.pane(b.W / 2 + x - 0.4, b.W / 2 + x + 0.4, 28.6, 31.2, 0.2, '#2f383d', 1, 2);
+    b.box(-0.3, b.W + 0.3, 36.2, 37, 0, 0.6, PALE);
+  });
+  block(cu - 4.4, cu + 4.4, cv - 4.4, cv + 4.4, 36.6, 43.6, CREAM, PALE);
+  four(cu, cv, 4.4, (b) => {
+    b.turned(b.W / 2, 0.1, [], CREAM);
+    b.pane(b.W / 2 - 2, b.W / 2 + 2, 37.9, 41.9, 0.34, '#ffffff', 1, 1, [3, 0, 1]);
+    b.ring(Array.from({ length: 25 }, (_, n) => { const a = Math.PI - n / 24 * Math.PI * 2; return [b.W / 2 + Math.cos(a) * 2, 39.9 + Math.sin(a) * 2]; }), 0.35, 0, 0.5, PALE);
+    b.box(-0.4, b.W + 0.4, 42.9, 43.8, -0.5, 0.7, PALE); b.box(0, 1.2, 36.6, 43, 0, 0.25, PALE); b.box(b.W - 1.2, b.W, 36.6, 43, 0, 0.25, PALE);
+  });
+  block(cu - 3.4, cu + 3.4, cv - 3.4, cv + 3.4, 43.6, 48, CREAM, PALE);
+  four(cu, cv, 3.4, (b) => { for (const x of [-1.7, 0, 1.7]) b.pane(b.W / 2 + x - 0.55, b.W / 2 + x + 0.55, 44.4, 47, 0.06, '#2c3235', 1, 1); b.box(-0.2, b.W + 0.2, 47.6, 48.2, -0.5, 0.4, PALE); });
+  for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) round(cu + a * 3.6, cv + b * 3.6, [[1.05, 43.6], [1.05, 47.2], [1.25, 47.4], ...dome(1.15, 47.4, 1.5)], PALE, 12);
+  round(cu, cv, [[2.9, 48], [2.7, 53], [3.1, 53.2], [3.1, 53.8]], CREAM, 8, Math.PI / 8);
+  for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4, b = board(cu, cv, cu + Math.cos(a), cv + Math.sin(a)); b.pane(-0.5, 0.5, 49.2, 52.2, 2.66, '#2c3235', 1, 1); }
+  round(cu, cv, [...dome(3, 53.8, 3.6, 0.8).slice(0, 7), [0.6, 57.2], [0.5, 58.4], [0.001, 60]], COPPER, 16);
+  // the main entrance on the corner, under the dome
+  const D = [-44.9, -305.2], e0 = [-33.2, -305.3], e1 = [-45.2, -293.3];
+  const b = board(e0[0], e0[1], e1[0], e1[1]), W = b.W, m = W / 2, w = 4.3, spring = 13.4;
+  b.box(0, m - w, 9, 24.6, 0, 1.6, CREAM); b.box(m + w, W, 9, 24.6, 0, 1.6, CREAM);
+  b.pane(m - w, m + w, 13.9, 17.7, 0.3, '#3d4c50', 8, 2, [0, 0.4, 0.75]);
+  b.box(m - w, m + w, 9, 13.9, 0, 0.12, '#33383a'); b.box(m - w, m + w, 13.0, 13.9, 0, 1.2, '#c8b14e');
+  for (let k = 0; k < 9; k++) b.pane(m - w + 0.5 + k * 0.92 - 0.36, m - w + 0.5 + k * 0.92 + 0.36, 13.2, 13.92, 1.24, '#ffffff', 1, 1, [3, 0, 1]);
+  b.ring(b.archTop(m - w, m + w, spring, spring + 4.3, 0.2, 1.6, CREAM, 'a'), 0.9, 1.5, 1.95, PALE);
+  b.box(m - w, m + w, 17.7, 20.4, 0, 1.6, CREAM);
+  b.box(m - w - 0.4, m + w + 0.4, 20.2, 20.8, 1.4, 2.1, PALE);
+  for (let k = 0; k <= 5; k++) b.box(m - w + k * w * 0.4 - 0.32, m - w + k * w * 0.4 + 0.32, 20.8, 23.6, 0.4, 1.7, PALE);
+  b.pane(m - w, m + w, 20.8, 23.6, 0.35, '#33403f', 10, 1, [0, 0.7, 0.6]); b.box(m - w, m + w, 23.6, 24.6, 0, 1.6, CREAM);
+  b.slab([[0, 24.6], [W, 24.6], [W, 26], [m + 5.6, 26], [m, 30.2], [m - 5.6, 26], [0, 26]], 0, 1.7, CREAM);
+  for (const s of [-1, 1]) b.slab([[m, 30.7], [m, 30], [m + s * 6, 25.7], [m + s * 6, 26.4]], 0, 2.3, PALE);
+  b.pane(m - 1, m + 1, 25.2, 27.2, 1.75, '#ffffff', 1, 1, [3, 0, 1]);
+  for (const x of [1.1, W - 1.1]) { b.turned(x, 0.8, [[1.5, 9], [1.5, 27.6], [1.8, 27.9], [1.8, 28.4], ...dome(1.6, 28.4, 2.2)], CREAM, 14); }
+  round(...D, [[8.3, 26.4], [8.3, 28], [7.7, 28], [7.7, 31.4], [8.4, 31.7], [8.4, 32.2]], CREAM, 32);
+  for (let k = 0; k < 16; k++) { const a = k * Math.PI / 8, f = board(D[0], D[1], D[0] + Math.cos(a), D[1] + Math.sin(a)); f.pane(-0.75, 0.75, 28.6, 30.8, 7.74, '#2f3a3c', 2, 1); f.box(-1.15, -0.85, 28, 31.4, 7.4, 8, PALE); f.box(0.85, 1.15, 28, 31.4, 7.4, 8, PALE); }
+  round(...D, [[7.9, 32.2], [7.8, 33.4], [7.5, 35], [6.7, 37], [5.3, 38.9], [3.4, 40.3], [2, 40.9], [2, 41.2]], COPPER, 32);
+  for (let k = 0; k < 16; k++) { const a = k * Math.PI / 8 + Math.PI / 16, f = board(D[0], D[1], D[0] + Math.cos(a), D[1] + Math.sin(a)); [[7.95, 32.2, 7.9, 34], [7.9, 34, 7.2, 36.2], [7.2, 36.2, 5.4, 38.95], [5.4, 38.95, 2, 41]].forEach(([r0, z0, r1, z1]) => { const c = rgb(shade(COPPER, 1.18)), P = (x, y, z) => f.at(x, y, z); f.solid.face([P(-0.11, z0, r0 + 0.12), P(0.11, z0, r0 + 0.12), P(0.11, z1, r1 + 0.12), P(-0.11, z1, r1 + 0.12)], c); }); }
+  round(...D, [[1.5, 41.2], [1.5, 43.2], [1.9, 43.4], [1.7, 43.8], [0.5, 45.2], [0.12, 46.4], [0.001, 48]], shade(COPPER, 0.95), 12);
+  east(-321.5, -305.4, -31.2, CREAM, brick(4)); south(-60.4, -30.8, -321.7, CREAM, brick(8)); front(-60.4, -304, -60.4, -321.5, CREAM, brick(4));
+  // the verandah that runs the length of Flinders Street
+  const awn = board(-52, V, -340, V - 0.6), dark = '#40474b';
+  awn.box(0, awn.W, 9.6, 10.3, 0, 4.4, WHITE); awn.box(0, awn.W, 9.1, 9.75, 4.2, 4.5, '#7f8a84');
+  for (let x = 6; x < awn.W; x += 12) { const f = 4.6; awn.box(x - 0.12, x + 0.12, 3, 9.6, f - 0.6, f - 0.36, dark); }
+  awn.box(0, awn.W, 2.6, 9.7, 0, 0.34, '#6d5a48');
+  for (let x = 1; x < awn.W - 5; x += 6) { awn.pane(x, x + 4.6, 5, 9, 0.38, ['#8d7a5e', '#7d8488', '#96805a'][Math.floor(x) % 3], 3, 1, [2, (x * 0.137) % 1, 0.3]); awn.box(x, x + 4.6, 8.5, 9.3, 0.3, 0.55, ['#20262b', '#6d2526', '#22344c', '#e9e4d6', '#2b4a3c'][Math.floor(x / 6) % 5]); }
+}
+
+function cathedral(K) {
+  const { block, pitch, round, four, north, south, east, west, board } = K, S = '#b9a274', L = '#d9c79c', G = '#7d8078', ROOF = '#7b6a5c', SP = '#c08f62', g = 8.5;
+  const lancet = (n, o = {}) => ({ n, r: 1, ww: 0.42, wh: 0.82, t: 'p', g: 2, trim: L, ...o });
+  const bands = (b, x0, x1, z0, z1) => { for (let z = z0; z < z1; z += 2.1) b.box(x0, x1, z, z + 0.6, 0, 0.36, L); };
+  // nave, choir and aisles
+  block(28, 40.4, -243, -170.4, g, 30.6, S, null); pitch(27.4, 41, -243, -170.4, 30.6, 37.4, 'v', ROOF, S);
+  block(23.2, 45.1, -243, -200, g, 19, S, null); block(23.4, 45.1, -186.6, -178, g, 19, S, null);
+  for (const [a, b] of [[-243, -200], [-186.6, -178]]) {
+    const w = board(23.1, b, 23.1, a), e = board(45.2, a, 45.2, b), c = rgb(ROOF);
+    for (const f of [w, e]) f.solid.face([f.at(0, 19, 0.5), f.at(f.W, 19, 0.5), f.at(f.W, 23.2, -5), f.at(0, 23.2, -5)], c);
+  }
+  const aisle = (n) => [['b', null, 13.4, { c: G }], ['w', 13.4, 18.6, lancet(n)], ['co', 18.6, 19.2, { d: 0.25, c: L }]], clear = (n) => [['b', 22.8, 23.6, { c: L }], ['w', 23.6, 30, lancet(n, { pil: 0.5 })], ['co', 30, 30.8, { d: 0.3, c: L }]];
+  west(-242.8, -200, 23.1, S, aisle(12)); east(-242.8, -200, 45.2, S, aisle(12)); west(-242.8, -200, 27.9, S, clear(12)); east(-242.8, -200, 40.5, S, clear(12));
+  west(-186.6, -170.4, 27.9, S, clear(4)); east(-186.6, -170.4, 40.5, S, clear(4)); west(-186.6, -178, 23.3, S, aisle(2)); east(-186.6, -178, 45.2, S, aisle(2));
+  north(28, 40.4, -170.3, S, [['b', null, 17, { c: G }], ['b', 17, 18, { c: L }], ['w', 18, 30.6, { n: 3, r: 1, ww: 0.55, wh: 0.86, t: 'p', g: 2, trim: L }], ['gable', 30.6, 38, { w: 13, at: 0.5 }]]);
+  for (let v = -240; v < -200; v += 7.1) for (const u of [22.4, 45]) block(u, u + 0.9, v - 0.5, v + 0.5, g, 17.8, L);
+  // transepts
+  block(20, 51.1, -199.8, -186.8, g, 28.5, S, null); pitch(20, 51.1, -200.2, -186.4, 28.5, 37, 'u', ROOF, S);
+  for (const f of [west, east]) f(-199.8, -186.8, f === west ? 19.9 : 51.2, S, [['b', null, 13, { c: G }], ['w', 13, 18.4, lancet(3, { ww: 0.3 })], ['b', 18.4, 20.4, { c: L }], ['w', 20.4, 28.5, { n: 1, r: 1, ww: 0.5, wh: 0.9, t: 'p', g: 4, trim: L }], ['gable', 28.5, 37.4, { w: 13, at: 0.5 }]]);
+  // the central tower and spire
+  const cu = 34.1, cv = -193.1, H = 6.6;
+  block(cu - H, cu + H, cv - H, cv + H, 30, 61.6, SP, S);
+  four(cu, cv, H, (b) => {
+    drawFront(null, null, { board: b, c: SP, g: [30, 30, 30, 30, 30], k: [['w', 37.6, 41, { n: 6, r: 1, ww: 0.4, wh: 0.7, t: 'p', c: S }], ['w', 41, 50, { n: 3, r: 1, ww: 0.3, wh: 0.75, t: 'p', g: 2, trim: L }], ['b', 50, 51, { c: L, d: 0.5 }], ['w', 51, 59.4, { n: 3, r: 1, ww: 0.5, wh: 0.86, t: 'p', g: 2, trim: L, pil: 0.4 }], ['co', 59.4, 60.6, { d: 0.5, c: L }], ['bal', 60.6, 62.4, { c: L }]] }, 3);
+    b.box(-0.6, 1.4, 30, 62, 0, 0.8, S); b.box(b.W - 1.4, b.W + 0.6, 30, 62, 0, 0.8, S);
+    b.box(b.W / 2 - 1.2, b.W / 2 + 1.2, 61, 67.5, -3.2, -1.2, SP); b.pane(b.W / 2 - 0.7, b.W / 2 + 0.7, 63, 66.6, -1.15, '#2c2a26', 2, 1); b.slab([[b.W / 2 - 1.6, 67.5], [b.W / 2 + 1.6, 67.5], [b.W / 2, 71.5]], -3.6, -1.1, L);
+  });
+  const pin = (u, v, z, r, h) => round(u, v, [[r, z], [r, z + h * 0.45], [r * 1.3, z + h * 0.47], [0.001, z + h]], S, 8, Math.PI / 8);
+  for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) pin(cu + a * 6, cv + b * 6, 61.6, 1.15, 13);
+  round(cu, cv, [[5.7, 61.6], [5.1, 68], [0.12, 100.4], [0.001, 100.5]], SP, 8, Math.PI / 8); round(cu, cv, [[0.08, 100], [0.08, 103]], '#c9a84a', 6);
+  for (const z of [72, 78, 84]) { const r = 5.1 * (100.4 - z) / 32.4; round(cu, cv, [[r + 0.12, z], [r + 0.1, z + 0.5]], L, 8, Math.PI / 8); }
+  // the two towers on Flinders Street
+  for (const u of [24.9, 43.3]) {
+    const v = -247.2, h = 4.2;
+    block(u - h, u + h, v - h, v + h, g, 40.4, S, S);
+    four(u, v, h, (b, k) => {
+      drawFront(null, null, { board: b, c: S, g: [g, g, g, g, g], k: [['b', null, 14.6, { c: G }], ['b', 14.6, 15.2, { c: L, d: 0.45 }], ['w', 15.2, 22.6, { n: 1, r: 1, ww: 0.26, wh: 0.9, t: 'p', g: 2, trim: L, c: G }], ['b', 22.6, 23.4, { c: L, d: 0.45 }], ['w', 23.4, 27.4, { n: 2, r: 1, ww: 0.24, wh: 0.72, t: 'p', trim: L }], ['b', 27.4, 32, { c: G }], ['co', 32, 32.6, { d: 0.25, c: L }], ['w', 32.6, 36, { n: 5, r: 1, ww: 0.5, wh: 0.72, t: 'p', c: SP }], ['w', 36, 39, { n: 4, r: 1, ww: 0.4, wh: 0.7, t: 'p', c: SP }], ['co', 39, 40.4, { d: 0.35, c: L }]] }, 11 + k);
+      b.ring(Array.from({ length: 17 }, (_, n) => { const a = Math.PI - n / 16 * Math.PI * 2; return [b.W / 2 + Math.cos(a) * 0.9, 29.8 + Math.sin(a) * 0.9]; }), 0.3, 0.2, 0.5, L);
+      bands(b, 0.9, b.W - 0.9, 16, 22);
+      b.box(-0.5, 1.1, g, 38, 0, 0.75, L); b.box(b.W - 1.1, b.W + 0.5, g, 38, 0, 0.75, L);
+      b.box(b.W / 2 - 0.8, b.W / 2 + 0.8, 40, 43.6, -2.6, -1, SP); b.pane(b.W / 2 - 0.45, b.W / 2 + 0.45, 40.9, 43.2, -0.95, '#2c2a26', 2, 1); b.slab([[b.W / 2 - 1.1, 43.6], [b.W / 2 + 1.1, 43.6], [b.W / 2, 46.2]], -2.8, -0.9, L);
+    });
+    for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) pin(u + a * 3.7, v + b * 3.7, 40.4, 0.7, 6.4);
+    round(u, v, [[3.3, 40.4], [3, 44], [0.08, 60.7], [0.001, 60.8]], SP, 8, Math.PI / 8);
+  }
+  block(29.1, 39.1, -250.4, -243, g, 34.6, S, S);
+  const f = board(29.1, -250.5, 39.1, -250.5), m = f.W / 2, dark = '#29333c';
+  f.box(0, f.W, 17, 19, 0, 0.8, G); f.box(0, f.W, 19, 19.5, 0, 0.6, L);
+  f.box(0, m - 1.5, g, 17, 0, 1.4, S); f.box(m + 1.5, f.W, g, 17, 0, 1.4, S); f.box(m - 1.5, m + 1.5, 15.6, 17, 0, 1.4, S);
+  f.pane(m - 1.5, m + 1.5, g, 15.6, 0.1, '#3a2a20', 2, 1); f.ring(f.archTop(m - 1.5, m + 1.5, 13, 15.6, 0, 1.4, S, 'p'), 0.5, 1.3, 1.6, L);
+  f.slab([[m - 2.8, 16.2], [m + 2.8, 16.2], [m, 19.4]], 0, 1.5, L);
+  f.box(0, f.W, 19.5, 33, 0, 0.3, S);
+  const win = (x0, x1, z0, z1, n) => { f.pane(x0, x1, z0, z1, 0.4, dark, n, 4, [0, 0.3, 0.9]); f.ring(f.archTop(x0, x1, z1 - (x1 - x0) * 0.75, z1, 0.3, 0.55, S, 'p'), 0.35, 0.3, 0.9, L); };
+  win(m - 2.3, m + 2.3, 20.2, 30.4, 4); win(m - 4.4, m - 3, 20.6, 27.6, 1); win(m + 3, m + 4.4, 20.6, 27.6, 1);
+  for (let x = 0.5; x < f.W - 0.6; x += 0.92) f.box(x, x + 0.4, 31.4, 33.6, 0.3, 0.65, L);
+  f.box(0, f.W, 33.6, 34.8, -0.4, 0.8, L); f.slab([[m - 3.2, 34.8], [m + 3.2, 34.8], [m, 38.6]], -0.5, 0.6, S);
+  round(34.1, -250.3, [[0.1, 38.4], [0.1, 40.2]], L, 6);
+  // steps up from the street
+  for (let k = 0; k < 4; k++) block(30.4 - k * 0.4, 37.8 + k * 0.4, -253.4 - k * 0.45, -250, 8, 10 - k * 0.3, '#8d9294', '#9ba0a2');
+}
+
+// Federation Square's folded skins: sandstone, zinc and glass triangles.
+function square(K, shapes) {
+  const { at, mass, board, pitch } = K, SKIN = [['#d8c3a0', '#cdb48e', '#dfcdaf'], ['#8f999d', '#7f8a8f', '#a2abad'], ['#4e6468', '#5d7478', '#6d8385']];
+  const hash = (a, b) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); };
+  const skin = (ring, z0, z1, mix) => {
+    ring.forEach((p, k) => {
+      const q = ring[(k + 1) % ring.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      if (L < 1.5) return;
+      // rings run anticlockwise, so walking along an edge the outside is on the right: left end first
+      const b = board(p[0], p[1], q[0], q[1]), n = Math.max(1, Math.round(L / 2.6)), r = Math.max(1, Math.round((z1 - z0) / 2.9)), w = L / n, h = (z1 - z0) / r, id = Math.round(p[0] * 3 + p[1]);
+      b.box(0, L, z0 - 0.5, z0, -0.2, 0.7, '#4b5357');
+      for (let i = 0; i < n; i++) for (let j = 0; j < r; j++) {
+        const flip = hash(i + id, j) > 0.5, A = [w * i, z0 + h * j], B = [w * (i + 1), z0 + h * j], C = [w * (i + 1), z0 + h * (j + 1)], D = [w * i, z0 + h * (j + 1)];
+        for (const t of flip ? [[A, B, C], [A, C, D]] : [[A, B, D], [B, C, D]]) {
+          const cx = (t[0][0] + t[1][0] + t[2][0]) / 3, cz = (t[0][1] + t[1][1] + t[2][1]) / 3;
+          // big drifting patches, broken up at the edges
+          const f = Math.sin(cx * 0.42 + id) + Math.sin(cz * 0.5 + cx * 0.23 + id * 2) + (hash(cx + id, cz) - 0.5) * 1.1, s = f > mix[0] ? 0 : f > mix[1] ? 1 : 2;
+          const c = SKIN[s][Math.floor(hash(cz, cx + id) * 3)], out = s === 2 ? 0.12 : 0.34 + hash(cx, cz + 5) * 0.14;
+          const g = [cx, cz], inner = t.map(([x, y]) => [x + (g[0] - x) * 0.035, y + (g[1] - y) * 0.035]);
+          if (s === 2) { const v = inner.map(([x, y]) => b.at(x, y, out)); b.glass.face(v, rgb(c), b.dir(0, 0, 1), { cell: [[0.3, 0.3], [0.7, 0.3], [0.5, 0.7]], pane: [[6, 6], [6, 6], [6, 6]], look: Array(3).fill([1, hash(cx, cz), 0.3]) }); }
+          else b.slab(inner, 0, out, c);
+        }
+      }
+    });
+  };
+  for (const [z0, z1, ring] of shapes) {
+    const cu = ring.reduce((s, p) => s + p[0], 0) / ring.length, cv = ring.reduce((s, p) => s + p[1], 0) / ring.length;
+    if (z1 - z0 < 5 && z0 > 15) { mass(ring, z0, z1, '#8b9599', '#a9afb0'); continue; }
+    mass(ring, z0 - 1, z1, '#59646a', '#a3a9aa');
+    if (cu < 70 && cv > -330) { ring.forEach((p, k) => { const q = ring[(k + 1) % ring.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]); if (L < 1.5) return; const b = board(p[0], p[1], q[0], q[1]); for (let z = z0; z < z1 - 0.3; z += 1.5) for (let x = 0; x < L; x += 3) b.box(x + 0.03, Math.min(L, x + 2.97), z + 0.03, z + 1.47, 0, 0.12, ['#8d989d', '#949fa3', '#87929a'][Math.floor(hash(x + p[0], z) * 3)]); b.pane(L * 0.3, L * 0.7, z0 + 9, z0 + 12, 0.16, '#39474d', 3, 1); }); continue; }
+    if (z0 > 14) { skin(ring, z0, z1, [0.1, -1.1]); continue; }
+    const base = Math.min(z0 + 4.2, z1 - 1);
+    ring.forEach((p, k) => { const q = ring[(k + 1) % ring.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]); if (L > 2.5) board(p[0], p[1], q[0], q[1]).pane(0.3, L - 0.3, z0 - 0.5, base - 0.5, 0.1, '#4b5a5f', Math.max(1, Math.round(L / 2.4)), 1, [2, hash(p[0], p[1]), 0.3]); });
+    skin(ring, base, z1, cu > 80 ? [0.0, -1.0] : [0.6, -0.4]);
+  }
+  // the glass atrium between the galleries
+  const b = board(162.6, -295.6, 184.8, -296.4);
+  b.pane(0, b.W, 11.5, 29.6, 0.6, '#4d7a78', 1, 1, [1, 0.5, 0.4]);
+  for (let i = 0; i < 9; i++) for (let j = 0; j < 7; j++) { const w = b.W / 9, h = 18 / 7, x = i * w, z = 11.5 + j * h, f = hash(i, j + 40) > 0.5, p = f ? [x, z] : [x + w, z], q = f ? [x + w, z + h] : [x, z + h], dx = q[0] - p[0], dy = q[1] - p[1], l = Math.hypot(dx, dy), ox = -dy / l * 0.09, oy = dx / l * 0.09; b.slab([[p[0] - ox, p[1] - oy], [q[0] - ox, q[1] - oy], [q[0] + ox, q[1] + oy], [p[0] + ox, p[1] + oy]], 0.5, 0.85, '#cfd8d6'); b.box(x, x + w, z - 0.07, z + 0.07, 0.5, 0.8, '#cfd8d6'); }
+}
+
+function towers(K) {
+  const { block, round, four, board, pitch } = K;
+  // Town Hall clock tower
+  const S = '#b7ad93', L = '#d2c9b0', u = 18.3, v = -24.6;
+  block(u - 2.9, u + 2.9, v - 2.9, v + 2.9, 28, 45.4, S, L);
+  four(u, v, 2.9, (b) => {
+    const m = b.W / 2;
+    b.pane(m - 0.7, m + 0.7, 31, 35, 0.1, '#30383a', 2, 2); b.ring(b.archTop(m - 0.7, m + 0.7, 34.2, 35, 0, 0.2, S, 'a'), 0.25, 0, 0.35, L);
+    b.box(-0.2, b.W + 0.2, 36, 36.7, 0, 0.4, L); b.pane(m - 1.35, m + 1.35, 37.9, 40.6, 0.22, '#ffffff', 1, 1, [3, 0, 1]);
+    b.ring(Array.from({ length: 25 }, (_, n) => { const a = Math.PI - n / 24 * Math.PI * 2; return [m + Math.cos(a) * 1.35, 39.25 + Math.sin(a) * 1.35]; }), 0.28, 0, 0.35, L);
+    b.box(-0.3, b.W + 0.3, 41.6, 42.4, 0, 0.6, L); for (const x of [0, b.W - 0.7]) b.box(x, x + 0.7, 28, 45, 0, 0.25, L);
+    b.pane(m - 0.6, m + 0.6, 43, 44.6, 0.1, '#30383a', 1, 1); b.box(-0.35, b.W + 0.35, 45, 45.6, -0.5, 0.5, L);
+  });
+  round(u, v, [[3.7, 45.6], [3.3, 46.4], [2.1, 47.8], [1.2, 48.8]], '#6d6a62', 4, Math.PI / 4);
+  round(u, v, [[1, 48.8], [1, 51], [1.25, 51.2], ...dome(1.1, 51.2, 1.4)], L, 8, Math.PI / 8); round(u, v, [[0.07, 52], [0.07, 55]], '#4b4f52', 5);
+  pitch(37, 70, -18, 14, 36, 41, 'v', '#a9aca6', '#c9c6b8');
+  // Manchester Unity's corner tower
+  const M = '#e2d9c0', q = [-24.2, -26.2];
+  const tier = (h, z0, z1, n) => { block(q[0] - h, q[0] + h, q[1] - h, q[1] + h, z0, z1, M, M); four(q[0], q[1], h, (b) => { for (let k = 0; k <= n; k++) b.box(b.W * k / n - 0.28, b.W * k / n + 0.28, z0, z1 + 1.2, 0, 0.5, M); for (let k = 0; k < n; k++) b.pane(b.W * k / n + 0.35, b.W * (k + 1) / n - 0.35, z0 + 0.8, z1 - 0.8, 0.06, '#3b464b', 1, Math.max(2, Math.round((z1 - z0) / 3))); }); };
+  tier(4.4, 44, 58, 4); tier(3.4, 58, 64, 3); tier(2.3, 64, 68, 2);
+  round(...q, [[1.5, 68], [1.2, 71], [0.35, 73], [0.12, 78], [0.001, 80]], M, 8, Math.PI / 8);
+  for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) round(q[0] + a * 4.2, q[1] + b * 4.2, [[0.6, 58], [0.6, 61], [0.001, 64]], M, 4, Math.PI / 4);
+  // the Forum's clock tower and minaret
+  const F = '#cfc6ac', T = '#8fb0a0';
+  { const cu = 207.3, cv = -256.3;
+    four(cu, cv, 4.4, (b, k) => { if (k !== 2) return; for (const x of [-2.6, 0, 2.6]) { b.pane(b.W / 2 + x - 0.65, b.W / 2 + x + 0.65, 14.5, 30.5, 0.15, '#2d2924', 1, 8); b.ring(b.archTop(b.W / 2 + x - 0.65, b.W / 2 + x + 0.65, 29.8, 30.5, 0.1, 0.25, F, 'a'), 0.3, 0, 0.45, '#efe6cd'); } b.box(-0.2, b.W + 0.2, 44.6, 46.8, 0, 0.6, F); });
+    round(cu, cv, [[4.1, 46.4], [4, 49], [3.5, 50.6]], F, 12); four(cu, cv, 3.6, (b) => { b.pane(b.W / 2 - 1.3, b.W / 2 + 1.3, 47.2, 49.8, 0.55, '#ffffff', 1, 1, [3, 0, 1]); });
+    round(cu, cv, [[3.4, 50.4], [3.7, 51.4], [3.6, 52.8], [2.9, 54.2], [1.6, 55.3], [0.4, 56.2], [0.001, 57.4]], T, 20);
+    const mu = 176.6, mv = -251.4; block(mu - 1.7, mu + 1.7, mv - 1.7, mv + 1.7, 28, 40, F, F); round(mu, mv, [[1.9, 40], [1.9, 40.5], [1.35, 40.6], [1.35, 43.4], [1.7, 43.6], [1.7, 44]], F, 12); round(mu, mv, [[1.35, 44], [1.5, 44.7], [1.1, 45.8], [0.3, 46.6], [0.001, 47.6]], T, 14); }
+  // Scots' Church spire
+  { const cu = 200.8, cv = -17.8, C = '#a08a68'; block(cu - 3.4, cu + 3.4, cv - 3.4, cv + 3.4, 22, 52, C, C);
+    four(cu, cv, 3.4, (b) => { drawFront(null, null, { board: b, c: C, g: [22, 22, 22, 22, 22], k: [['w', 26, 38, { n: 1, r: 1, ww: 0.3, wh: 0.8, t: 'p', g: 2, trim: '#d0bf9a' }], ['b', 38, 39, { c: '#d0bf9a' }], ['w', 39, 50, { n: 2, r: 1, ww: 0.4, wh: 0.84, t: 'p', trim: '#d0bf9a' }], ['co', 50, 52, { d: 0.4, c: '#d0bf9a' }]] }, 31); });
+    for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) round(cu + a * 3, cv + b * 3, [[0.55, 52], [0.55, 54], [0.001, 58]], C, 8);
+    round(cu, cv, [[3.1, 52], [2.8, 55], [0.1, 84], [0.001, 84.2]], '#b39c78', 8, Math.PI / 8); }
+  // the banking chamber dome at 333 Collins Street
+  { const cu = -319.5, cv = -65; round(cu, cv, [[5.6, 31], [5.6, 33.4], [6, 33.7], ...dome(5.6, 33.7, 4, 0.9).slice(0, 8), [0.7, 37.7], [0.7, 39.2], [0.001, 40.2]], '#8ba79a', 24); }
+}
+
+// Lines on the road, crossings, lamps, signals and trams along the five streets.
+function street(K, { pair, paint, land, grid }) {
+  const { at, round } = K, cs = Math.cos(grid), sn = Math.sin(grid), line = rgb('#e9e9e4'), yellow = rgb('#e3b23c');
+  const high = (u, v) => { const [x, y] = at(u, v); return land.heightAt(x, -y); }, shut = (u, v) => { const [x, y] = at(u, v); return land.blocked(x, -y); };
+  const strip = (u0, v0, u1, v1, w, c = line) => {
+    const L = Math.hypot(u1 - u0, v1 - v0), n = Math.max(1, Math.ceil(L / 3)), nu = -(v1 - v0) / L * w / 2, nv = (u1 - u0) / L * w / 2;
+    for (let k = 0; k < n; k++) {
+      const a = k / n, b = (k + 1) / n, U = (t) => u0 + (u1 - u0) * t, V = (t) => v0 + (v1 - v0) * t, P = (u, v) => { const [x, y] = at(u, v); return [x, high(u, v) + 0.035, -y]; };
+      paint.face([P(U(a) - nu, V(a) - nv), P(U(b) - nu, V(b) - nv), P(U(b) + nu, V(b) + nv), P(U(a) + nu, V(a) + nv)], c, [0, 1, 0]);
+    }
+  };
+  // Each street: which way it runs, its kerbs, the edges of the tram lanes, and where cross streets cut it.
+  const us = [-467.7, -238.3, -5, 230.4], vs = [-276, -43.7, 75];
+  const S = {
+    flinders: { axis: 'u', kerb: [-288.1, -263.7], tram: [-280.9, -272.5], cuts: us }, collins: { axis: 'u', kerb: [-52.9, -34.6], tram: [-46.7, -39], cuts: us },
+    elizabeth: { axis: 'v', kerb: [-247, -229.7], tram: [-240.8, -233.7], cuts: vs }, swanston: { axis: 'v', kerb: [-10.4, 0.4], tram: [], cuts: vs }, lane: { axis: 'u', kerb: [-162.6, -156], tram: [], cuts: [-460, -250, -241, -13, 3, 222], small: 1 },
+  };
+  for (const { axis, kerb, tram, cuts, small } of Object.values(S)) for (let k = 0; k < cuts.length - 1; k++) {
+    const a = cuts[k] + 19, b = cuts[k + 1] - 19;
+    for (const c of tram) if (axis === 'u') strip(a, c, b, c, 0.12, yellow); else strip(c, a, c, b, 0.12, yellow);
+    for (let x = a + 6, n = 0; x < b; x += small ? 32 : 27, n++) for (const i of small ? [n % 2] : [0, 1]) {
+      const s = i ? 1 : -1, c = kerb[i] + s * 0.8, u = axis === 'u' ? x : c, v = axis === 'u' ? c : x;
+      if (shut(u, v)) continue;
+      const g = high(u, v), P = '#3c4347', h = small ? 6.2 : 8.6, r = axis === 'u' ? [0, -s] : [-s, 0], arm = K.board(u, v, u + r[0], v + r[1]);
+      round(u, v, [[0.2, g - 0.3], [0.2, g + 0.9], [0.1, g + 1.1], [0.07, g + h]], P, 8);
+      arm.box(0, small ? 1 : 2.4, g + h - 0.1, g + h, -0.04, 0.04, P); arm.box(small ? 0.5 : 1.6, small ? 1.2 : 2.6, g + h - 0.18, g + h - 0.04, -0.16, 0.16, '#d9d8d0');
+    }
+  }
+  // crossings, stop lines and signals
+  for (const X of [S.flinders, S.collins]) for (const Y of [S.elizabeth, S.swanston]) for (const i of [0, 1]) {
+    const s = i ? 1 : -1, u = Y.kerb[i] + s, v = X.kerb[i] + s, [x0, x1] = X.kerb, [y0, y1] = Y.kerb, xm = (x0 + x1) / 2, ym = (y0 + y1) / 2;
+    for (const d of [0, 3.2]) { strip(u + s * d, x0, u + s * d, x1, 0.16); strip(y0, v + s * d, y1, v + s * d, 0.16); }
+    strip(u + s * 4.8, i ? x0 : xm, u + s * 4.8, i ? xm : x1, 0.4); strip(i ? ym : y0, v + s * 4.8, i ? y1 : ym, v + s * 4.8, 0.4);
+    for (const j of [0, 1]) {
+      const t = j ? 1 : -1, a = u, b = X.kerb[j] + t * 0.9;
+      if (shut(a, b)) continue;
+      const g = high(a, b);
+      round(a, b, [[0.09, g - 0.3], [0.09, g + 4.6]], '#4a5155', 8);
+      const f = s === t ? K.board(a - 0.3, b, a + 0.3, b) : K.board(a, b - 0.3, a, b + 0.3);
+      for (const z of [0.1, -0.35]) f.box(0.12, 0.48, g + 3.4, g + 4.6, z, z + 0.25, '#1e2224');
+      [['#7a2a24', 4.38], ['#7d6424', 4], ['#3fbf6a', 3.62]].forEach(([c, z]) => { f.box(0.2, 0.4, g + z - 0.1, g + z + 0.1, 0.35, 0.38, c); f.box(0.2, 0.4, g + z - 0.1, g + z + 0.1, -0.38, -0.35, c); });
+    }
+  }
+  // Trams waiting at stops: long, low, white with a dark window band and green ends.
+  const tram = (u, v, axis, length, kind) => {
+    const [solid] = pair(...at(u, v)), W = 1.32, half = length / 2;
+    const place = (l, w, z) => { const a = axis === 'u' ? u + l : u + w, b = axis === 'u' ? v + w : v + l, t = (high(axis === 'u' ? u - half : u, axis === 'u' ? v : v - half) * (half - l) + high(axis === 'u' ? u + half : u, axis === 'u' ? v : v + half) * (half + l)) / length; const [x, y] = at(a, b); return [x, t + z, -y]; };
+    const body = kind ? '#e8e9e6' : '#f1f1ed', band = '#20272b', low = kind ? '#4d8f3a' : '#d7dad8', roof = '#b7bcbd';
+    // [distance from the end, half width, roof height]
+    const ribs = [], nose = [[0, 0.72, 2.5], [0.35, 1, 2.95], [1.1, 1.24, 3.2], [2.2, W, 3.3]];
+    nose.forEach(([d, w, h]) => ribs.push([-half + d, w, h, d < 2]));
+    const parts = Math.round(length / 10);
+    for (let k = 1; k < parts; k++) { const m = -half + length * k / parts; ribs.push([m - 0.45, W, 3.3], [m - 0.4, W - 0.16, 3.1, 0, 1], [m + 0.4, W - 0.16, 3.1, 0, 1], [m + 0.45, W, 3.3]); }
+    [...nose].reverse().forEach(([d, w, h]) => ribs.push([half - d, w, h, d < 2]));
+    const levels = [0.22, 0.75, 1.2, 2.45];
+    for (let k = 0; k < ribs.length - 1; k++) {
+      const [l0, w0, h0, end0, fold0] = ribs[k], [l1, w1, h1, end1, fold1] = ribs[k + 1], fold = fold0 && fold1;
+      for (const s of [-1, 1]) {
+        const zs0 = [...levels, h0 - 0.25], zs1 = [...levels, h1 - 0.25];
+        for (let j = 0; j < 4; j++) {
+          const c = fold ? '#3a4044' : j === 0 ? low : j === 1 ? body : j === 2 ? band : (end0 && end1 ? '#58a03f' : body);
+          solid.face([place(l0, s * w0, zs0[j]), place(l1, s * w1, zs1[j]), place(l1, s * w1, zs1[j + 1]), place(l0, s * w0, zs0[j + 1])], rgb(c));
+        }
+        solid.face([place(l0, s * w0, h0 - 0.25), place(l1, s * w1, h1 - 0.25), place(l1, s * w1 * 0.8, h1), place(l0, s * w0 * 0.8, h0)], rgb(fold ? '#3a4044' : roof));
+      }
+      solid.face([place(l0, -w0 * 0.8, h0), place(l1, -w1 * 0.8, h1), place(l1, w1 * 0.8, h1), place(l0, w0 * 0.8, h0)], rgb(roof));
+      // doors and window posts
+      if (!fold && l1 - l0 > 4) for (const s of [-1, 1]) for (let x = l0 + 1.4, n = 0; x < l1 - 1; x += 1.75, n++) {
+        const door = n % 4 === 1, z0 = door ? 0.35 : 1.2, w = s * (W + 0.012), e = door ? 1.35 : 0.09;
+        if (!door) solid.face([place(x, w, z0), place(x + e, w, z0), place(x + e, w, 2.45), place(x, w, 2.45)], rgb('#3f484c'));
+        else { solid.face([place(x, w, z0), place(x + e, w, z0), place(x + e, w, 2.6), place(x, w, 2.6)], rgb('#e0a92e')); for (const o of [0.08, 0.71]) solid.face([place(x + o, w * 1.006, z0 + 0.1), place(x + o + 0.56, w * 1.006, z0 + 0.1), place(x + o + 0.56, w * 1.006, 2.45), place(x + o, w * 1.006, 2.45)], rgb('#2a3236')); }
+      }
+    }
+    for (const [l, d] of [[-half, -1], [half, 1]]) {
+      const l2 = l + d * 0.02, q = (z0, z1, w, c, o = 0) => solid.face([place(l2 + d * o, -w, z0), place(l2 + d * o, w, z0), place(l2 + d * o, w, z1), place(l2 + d * o, -w, z1)], rgb(c));
+      q(0.22, 2.25, 0.72, '#58a03f'); q(1.15, 2.05, 0.68, '#171c1f', 0.01); q(2.06, 2.25, 0.5, '#f0a830', 0.01);
+      for (const s of [-0.5, 0.5]) { const [a, b] = [s - 0.12, s + 0.12]; solid.face([place(l2 + d * 0.02, a, 0.7), place(l2 + d * 0.02, b, 0.7), place(l2 + d * 0.02, b, 0.88), place(l2 + d * 0.02, a, 0.88)], rgb('#fffbe8')); }
+    }
+    for (let l = -half + 3; l < half; l += length - 6 > 12 ? (length - 6) : 5) for (const s of [-1, 1]) solid.face([place(l - 1.1, s * 1.1, 0.02), place(l + 1.1, s * 1.1, 0.02), place(l + 1.1, s * 1.1, 0.5), place(l - 1.1, s * 1.1, 0.5)], rgb('#22272a'));
+    for (let l = -half; l <= half; l += 0.4) for (let w = -W; w <= W; w += 0.4) { const [x, , z] = place(l, w, 0); land.fill(x, z); }
+  };
+  tram(-185, -274.5, 'u', 33, 0); tram(105, -277.7, 'u', 24, 1);
+  tram(75, -40.6, 'u', 33, 0); tram(-330, -43.8, 'u', 24, 1);
+  tram(-7.5, -200, 'v', 33, 0); tram(-3, 32, 'v', 24, 1);
+  tram(-236, -226, 'v', 24, 1); tram(-238.7, 0, 'v', 33, 0);
+}
+
+export function build(tools) {
+  const K = kit(tools), S = tools.shapes;
+  station(K, S.station); cathedral(K); square(K, S.square); towers(K); street(K, tools);
+}
