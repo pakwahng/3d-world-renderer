@@ -1,7 +1,6 @@
 {
  "name": "Melbourne",
  "region": "Victoria, Australia",
- "drawn": true,
  "ground": {
   "west": -2000,
   "south": -1750,
