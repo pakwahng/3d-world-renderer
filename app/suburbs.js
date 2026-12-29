@@ -49,13 +49,21 @@ export class Suburbs {
   }
 
   constructor(scene, base, info, buf, tiles, small) {
-    Object.assign(this, { base, info, tiles, small, reach: info.reach, jobs: new Map(), next: 0, running: 0, pictures: new Map(), roads: new Map(), changed: false });
-    const n = new DataView(buf).getUint32(0, true), q = new Int16Array(buf, 8, n * n), z = new Float32Array(n * n);
-    for (let r = 0; r < n; r++) for (let c = 0, h = 0; c < n; c++) { h += q[r * n + c]; z[r * n + c] = h / 20; }
+    Object.assign(this, { base, info, tiles, small, reach: info.reach, jobs: new Map(), next: 0, running: 0, view: 5000, changed: false });
+    const n = new DataView(buf).getUint32(0, true), q = new Uint8Array(buf, 8), z = new Float32Array(n * n), above = new Int32Array(n);
+    // each height is stored as its difference from what the three neighbours before it suggest
+    for (let r = 0, k = 0; r < n; r++) for (let c = 0, run = 0; c < n; c++, k++) { run += (q[k] | q[n * n + k] << 8) << 16 >> 16; above[c] += run; z[k] = above[c] / 20; }
     this.land = { n, half: info.half, z };
     this.group = new THREE.Group();
     scene.add(this.group);
     this.cells = new Map(info.cells.map(([i, j]) => [`${i}_${j}`, { i, j, key: `${i}_${j}`, levels: {}, asked: {} }]));
+    // far-off shapes come 4 km at a time
+    this.regions = new Map();
+    for (const c of this.cells.values()) {
+      const a = Math.floor(c.i / 4), b = Math.floor(c.j / 4), key = `${a}_${b}`;
+      if (!this.regions.has(key)) this.regions.set(key, { key, a, b, cells: [], set: null, asked: false });
+      c.region = this.regions.get(key); c.region.cells.push(c);
+    }
     const look = { hole: info.hole, walls: info.walls.map(hex), roofs: info.roofs.map(hex), paint: info.paint, lot: info.lot };
     this.workers = Array.from({ length: small ? 1 : 2 }, () => {
       const w = new Worker(new URL('./suburbs-worker.js', import.meta.url));
@@ -155,11 +163,22 @@ export class Suburbs {
     return set;
   }
 
-  far(cell, d, map) {
-    const set = this.start(cell), uv = d.terrain.uv;
-    for (let k = 0; k < uv.length; k += 2) { uv[k] = (uv[k] + ((cell.i % 4) + 4) % 4) / 4; uv[k + 1] = (uv[k + 1] + ((cell.j % 4) + 4) % 4) / 4; }
-    this.floor(set, d.terrain, map.ink ||= PICTURE(map));
-    if (d.blocks) this.mesh(set, this.shape({ position: [d.blocks.pos, 3], color: [this.tones(d.blocks.col), 3, true] }), this.ink.flat);
+  // While all of a region is far away it is drawn in one go. As squares come close, the rest are drawn one by one from the same numbers.
+  far(region, d, map) {
+    const set = new THREE.Group(), whole = new THREE.Group(), ink = PICTURE(map);
+    set.position.set(region.a * 4000, 0, -region.b * 4000); set.add(whole);
+    const land = this.shape({ position: [d.land.pos, 3], normal: [d.land.nor, 3], uv: [d.land.uv, 2] }, d.land.index), built = d.built && this.shape({ position: [d.built.pos, 3], color: [this.tones(d.built.col), 3, true] });
+    const some = (g, [from, n]) => { const p = new THREE.BufferGeometry(); for (const k in g.attributes) p.setAttribute(k, g.attributes[k]); p.setIndex(g.index); p.setDrawRange(from, n); return p; };
+    this.mesh(whole, land, ink, { order: -2 });
+    if (built) this.mesh(whole, built, this.ink.flat);
+    region.cells.forEach((c, k) => {
+      const part = new THREE.Group(), sphere = this.around(c), { land: l, built: b } = d.parts[k];
+      sphere.center.x += (c.i - region.a * 4) * 1000; sphere.center.z -= (c.j - region.b * 4) * 1000;
+      this.mesh(part, some(land, l), ink, { order: -2, sphere });
+      if (b) this.mesh(part, some(built, b), this.ink.flat, { sphere });
+      part.visible = false; c.levels.far = part; set.add(part);
+    });
+    region.whole = whole;
     return set;
   }
 
@@ -172,23 +191,36 @@ export class Suburbs {
       const [d, map] = await Promise.all([this.ask(level, `${url}.bin`, [cell.i, cell.j]), level === 'mid' ? this.picture(`${url}.webp`) : null]);
       const set = this[level](cell, d, map);
       cell.levels[level] = set; this.group.add(set); this.changed = true;
-      if (cell.want !== undefined) this.settle(cell);
+      this.settle(cell);
     })();
     cell.asked[level] = job;
     try { await job; } catch (e) { console.warn(e); setTimeout(() => { delete cell.asked[level]; }, 4000); } finally { this.running--; this.stale = true; }
   }
 
-  async outline(key) {
-    // far-off shapes come 4 km at a time
-    if (this.pictures.has(key)) return;
-    this.pictures.set(key, 1);
-    const own = [...this.cells.values()].filter((c) => `${Math.floor(c.i / 4)}_${Math.floor(c.j / 4)}` === key);
+  async outline(region) {
+    region.asked = true;
     this.running++;
     try {
-      const [list, map] = await Promise.all([this.ask('far', `${this.base}far/${key}.bin`, own.map((c) => [c.i, c.j])), this.picture(`${this.base}far/${key}.webp`)]);
-      list.forEach((d, k) => { const c = own[k], set = this.far(c, d, map); c.levels.far = set; this.group.add(set); if (c.want !== undefined) this.settle(c); });
+      const [d, map] = await Promise.all([this.ask('far', `${this.base}far/${region.key}.bin`, region.cells.map((c) => [c.i, c.j])), this.picture(`${this.base}far/${region.key}.webp`)]);
+      region.set = this.far(region, d, map); this.group.add(region.set);
+      for (const c of region.cells) this.settle(c);
+      this.join(region);
       this.changed = true;
-    } catch (e) { console.warn(e); setTimeout(() => this.pictures.delete(key), 4000); } finally { this.running--; }
+    } catch (e) { console.warn(e); setTimeout(() => { region.asked = false; this.stale = true; }, 4000); } finally { this.running--; this.stale = true; }
+  }
+
+  forget(region) {
+    region.set.traverse((m) => { if (m.isMesh) { m.geometry.dispose(); if (m.material.map) { m.material.map.dispose(); m.material.dispose(); } } });
+    this.group.remove(region.set);
+    for (const c of region.cells) delete c.levels.far;
+    region.set = region.whole = null; region.asked = false; this.changed = true;
+  }
+
+  join(region) {
+    if (!region.set) return;
+    const all = region.cells.every((c) => c.shown === 'far');
+    region.whole.visible = all;
+    for (const c of region.cells) c.levels.far.visible = !all && c.shown === 'far';
   }
 
   drop(cell, level) {
@@ -202,12 +234,15 @@ export class Suburbs {
     });
     this.group.remove(set);
     delete cell.levels[level]; delete cell.asked[level];
+    cell.shown = null;
     if (level === 'near') { cell.solid = cell.decks = null; }
   }
 
   settle(cell) {
-    const order = [['near', 'mid', 'far'], ['mid', 'far'], ['far']][cell.want], best = order.find((l) => cell.levels[l]) || Object.keys(cell.levels)[0];
-    for (const l in cell.levels) if (cell.levels[l].visible !== (l === best)) { cell.levels[l].visible = l === best; this.changed = true; this.stale = true; }
+    const order = [['near', 'mid', 'far'], ['mid', 'far', 'near'], ['far', 'mid', 'near']][cell.want ?? 2], best = order.find((l) => cell.levels[l]) || null;
+    if (best === cell.shown) return;
+    for (const l of ['near', 'mid']) if (cell.levels[l]) cell.levels[l].visible = l === best;
+    cell.shown = best; this.join(cell.region); this.changed = true;
   }
 
   rings() { const k = this.tiles.ease * Math.min(this.tiles.quality, 1.4); return [(this.small ? 420 : 620) * k, (this.small ? 1700 : 2600) * k]; }
@@ -219,8 +254,8 @@ export class Suburbs {
 
   update(camera) {
     const p = camera.position, [near, mid] = this.rings();
-    if (!this.at || this.at.distanceTo(p) > 25 || this.ring !== near || this.stale) {
-      this.at = (this.at || new THREE.Vector3()).copy(p); this.ring = near; this.stale = false;
+    if (!this.at || this.at.distanceTo(p) > 25 || this.ring !== near || this.stale || Math.abs(this.seen - this.view) > 400) {
+      this.at = (this.at || new THREE.Vector3()).copy(p); this.ring = near; this.seen = this.view; this.stale = false;
       const queue = [];
       for (const c of this.cells.values()) {
         const d = c.d = this.away(c, p);
@@ -231,12 +266,15 @@ export class Suburbs {
         if (c.want === 0 && !c.asked.near) queue.push([d, c, 'near']);
         if (c.want === 1 && !c.asked.mid) queue.push([d + 300, c, 'mid']);
         this.settle(c);
-        const key = `${Math.floor(c.i / 4)}_${Math.floor(c.j / 4)}`;
-        if (!this.pictures.has(key)) this.outline(key);
+      }
+      for (const g of this.regions.values()) {
+        const d = Math.min(...g.cells.map((c) => c.d));
+        if (!g.asked && d < this.view) queue.push([d < near ? 0 : d * 0.5, g]);
+        else if (g.set && d > this.view * 1.3 + 1000) this.forget(g);
       }
       this.queue = queue.sort((a, b) => a[0] - b[0]);
     }
-    while (this.queue.length && this.running < (this.small ? 3 : 6)) { const [, c, level] = this.queue.shift(); if (!c.asked[level]) this.fetch(c, level); }
+    while (this.queue.length && this.running < (this.small ? 3 : 6)) { const [, c, level] = this.queue.shift(); if (!level) { if (!c.asked) this.outline(c); } else if (!c.asked[level]) this.fetch(c, level); }
     this.busy = this.running > 0 || this.queue.length > 0;
   }
 

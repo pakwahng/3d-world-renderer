@@ -38,7 +38,7 @@ async function start() {
   const scene = new THREE.Scene();
   const haze = new THREE.Color(0xbfd0db);
   scene.fog = new THREE.Fog(haze, 1200, 4600);
-  const camera = new THREE.PerspectiveCamera(55, 1, 1, 24000);
+  const camera = new THREE.PerspectiveCamera(55, 1, 1, 40000);
 
   const sky = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, depthTest: false, uniforms: { haze: { value: haze } },
@@ -55,7 +55,7 @@ async function start() {
   sky.renderOrder = -10;
   scene.add(sky);
   // Seen only past the edge of the city data.
-  const base0 = new THREE.Mesh(new THREE.CircleGeometry(24000, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x93a0a4 }));
+  const base0 = new THREE.Mesh(new THREE.CircleGeometry(60000, 64).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x93a0a4 }));
   base0.position.y = -9;
   if (city.suburbs) base0.material.color.set(0x9da08c);
   scene.add(base0);
@@ -385,9 +385,10 @@ async function start() {
     camera.near = THREE.MathUtils.clamp(above * 0.04, 0.25, 12);
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
-    const far = tiles.radius + (suburbs ? Math.min(Math.max(above, 0) * 5, 4500) : 0);
+    const far = tiles.radius + (suburbs ? Math.min(Math.max(above, 0) * 5, 8000) : 0);
     scene.fog.near = far * 0.28 + above * 0.5;
     scene.fog.far = far * 0.9 + above * 0.4;
+    if (suburbs) suburbs.view = scene.fog.far;
   }
   function frame(now) {
     const dt = Math.min(0.05, (now - then) / 1000);

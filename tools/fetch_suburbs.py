@@ -1,6 +1,6 @@
 """Suburbs, step 0. Download the map, the ground heights and the council's outlines for a box 20 km around the city.
 
-Usage: python tools/fetch_suburbs.py   (about 400 MB into $CITY_WORK/suburbs)
+Usage: python tools/fetch_suburbs.py   (about 500 MB into $CITY_WORK/suburbs)
 """
 import os
 import pathlib
@@ -18,12 +18,14 @@ from fetch_overture import RELEASE
 BOX = (144.735, -38.002, 145.199, -37.635)
 OUT = pathlib.Path(os.environ.get("CITY_WORK", "work")) / "suburbs"
 API = "https://data.melbourne.vic.gov.au/api/explore/v2.1/catalog/datasets/"
-DEM = "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_S{0}_00_E144_00_DEM/Copernicus_DSM_COG_10_S{0}_00_E144_00_DEM.tif"
+DEM = "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_S{0}_00_E{1}_00_DEM/Copernicus_DSM_COG_10_S{0}_00_E{1}_00_DEM.tif"
 FILES = {
     "fp.geojson": API + "2023-building-footprints/exports/geojson",
     "trees.json": API + "trees-with-species-and-dimensions-urban-forest/exports/json?select=latitude,longitude,genus,diameter_breast_height",
-    "cop.tif": DEM.format(38),
-    "cop39.tif": DEM.format(39),
+    "cop.tif": DEM.format(38, 144),
+    "cop39.tif": DEM.format(39, 144),
+    "cop145.tif": DEM.format(38, 145),
+    "cop39145.tif": DEM.format(39, 145),
 }
 
 

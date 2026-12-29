@@ -33,17 +33,17 @@ The city is built from flat-coloured shapes with sun and shadow:
 
 ### The suburbs
 
-Everything outside the paved centre, out to 5 km, comes from open map data in 1 km squares (`tools/suburbs.py`). Each square has three levels of detail, and `app/suburbs.js` picks one by distance:
+Everything outside the paved centre, out to 20 km, comes from open map data in 1 km squares (`tools/suburbs.py`). Each square has three levels of detail, and `app/suburbs.js` picks one by distance:
 
 | Level | Shown | What is in it |
 | --- | --- | --- |
 | `near/` | within about 600 m | Every outline with a pitched roof and windows, roads with verges and lines, bridges, trees, and the walls you can't walk through |
 | `mid/` | to about 2.6 km | One plain box per building, fewer trees, and a painted ground picture |
-| `far/` | beyond that | Street blocks melted into single shapes |
+| `far/` | beyond that | Street blocks melted into single shapes, loaded 4 km at a time as far as the haze lets you see |
 
 Phones use shorter distances. A level is freed again once you are well past the distance it loaded at. The detailed street fronts in the centre are built and freed the same way, by the block.
 
-Heights come from the map, the council's survey, the number of storeys, or (for large buildings) the satellite height model. The other 40% or so are typical heights. Roof and wall colours are invented, and so are trees where none are mapped.
+Heights come from the map, the council's survey, the number of storeys, or (for large buildings) the satellite height model. The other 23% are typical heights. Roof and wall colours are invented, and so are trees where none are mapped.
 
 ### The photo scan it is drawn from
 
@@ -87,11 +87,11 @@ python tools/drawn_colours.py
 python tools/draw_city.py
 python tools/index_city.py
 python tools/fetch_suburbs.py
-python tools/suburbs_land.py 5000
-python tools/suburbs.py 5000
+python tools/suburbs_land.py 20000
+python tools/suburbs.py 20000
 ```
 
-The number is the radius in metres. The suburbs steps take under two minutes once the data is down, and also settle a few walls and trees in `drawn/` onto the ground, so run them after `index_city.py`.
+The number is the radius in metres. The suburbs steps take about ten minutes once the data is down, and also settle a few walls and trees in `drawn/` onto the ground, so run them after `index_city.py`.
 
 ## Adding a city
 
