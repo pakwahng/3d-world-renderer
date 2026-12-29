@@ -65,7 +65,12 @@ export const WALLS = () => lit({
     float open = bar(u, b, b * (0.5 - wide * 0.5), b * (0.5 + wide * 0.5), wu) * bar(up, h, h * (0.5 - tall * 0.5), h * (0.5 + tall * 0.5), wv);
     open *= step(0.0, up) * step(up, floors * h);
     float shop = 0.0;
-    if (foot > 0.0 && top > 6.0) { shop = bar(u, len / max(1.0, floor(len / 4.8 + 0.5)), 0.35, len / max(1.0, floor(len / 4.8 + 0.5)) - 0.35, wu) * smoothstep(0.4, 0.4 + wv, v) * (1.0 - smoothstep(3.2, 3.2 + wv, v)); open = max(open, shop); }
+    // Ground floor: wide windows over a sill, split in two, so they do not read as a row of garage doors.
+    if (foot > 0.0 && top > 6.0) {
+      float s = len / max(1.0, floor(len / 4.8 + 0.5));
+      shop = bar(u, s, 0.45, s * 0.5 - 0.05, wu) + bar(u, s, s * 0.5 + 0.05, s - 0.45, wu);
+      shop *= smoothstep(1.0, 1.0 + wv, v) * (1.0 - smoothstep(3.1, 3.1 + wv, v)); open = max(open, shop);
+    }
     if (len < 1.6) open = 0.0;
     if (vTint.a > 0.5 && style > 0.5) open *= step(0.75, hash(vec2(id, floor(u / 9.0)))) * step(4.0, up);
     vec2 cell = vec2(floor(u / b), floor(up / h));
