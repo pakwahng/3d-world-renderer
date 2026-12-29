@@ -88,7 +88,7 @@ export const WALLS = () => lit({
 });
 
 // ---- panes in the detailed street fronts ----
-const PANES = () => lit({
+export const PANES = () => lit({
   vertex: 'attribute vec2 cell; attribute vec2 pane; attribute vec3 look;',
   vars: 'varying vec2 vCell; flat varying vec2 vPane; flat varying vec3 vLook;',
   carry: 'vCell = cell; vPane = pane; vLook = look;',
