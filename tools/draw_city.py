@@ -8,13 +8,13 @@ O=W+'data/drawn/';os.makedirs(O,exist_ok=True);OX,OY=2000,-250
 ANG=np.radians(21.4);CU,SU=np.cos(ANG),np.sin(ANG)
 uv=lambda p:np.c_[(p[:,0]-OX)*CU+(p[:,1]-OY)*SU,-(p[:,0]-OX)*SU+(p[:,1]-OY)*CU]
 xy=lambda u,v:(u*CU-v*SU,u*SU+v*CU)
-AT=dict(FL=-269.9,FN=-159.3,CO=-47.7,SW=-4.7,EL=-241.8,LC=72.6,BO=188.7,RU=230.4,EX=460.2,SG=693.0,SP=-1163.5,KI=-933.2,WI=-698.8,QU=-467.7,LB=304.7,LO=416.0,LL=536.3,LT=652.5,AB=780.0,FR=905.7,TH=1038.0,BW=94.0,BX=129.5,MK=779.0)
+AT=dict(FL=-269.9,FN=-159.3,CO=-47.7,SW=-4.7,EL=-241.8,LC=72.6,BO=188.7,RU=230.4,EX=460.2,SG=693.0,SP=-1163.5,KI=-933.2,WI=-698.8,QU=-467.7,LB=304.7,LO=416.0,LL=536.3,LT=652.5,AB=780.0,FR=905.7,TH=1038.0,BW=94.0,BX=129.5,MK=779.0,JE=782.0,BT=907.0)
 # drawn by hand in landmarks.js, so left out of the plain buildings
 LANDMARK={'9362':'cathedral','4817':'station',**{k:'square' for k in('6667','5928','5929','6359','6815','2338')}}
 # single parts drawn by hand: the GPO clock tower, St Michael's bell tower, the Women's Centre towers,
-# Queen Victoria Market's sheds, halls and small shops, the State Library's front block and dome, RMIT Building 1's tower, Southern Cross Station's roof and Parliament House's base (structure, top height)
+# St James Old Cathedral, Queen Victoria Market's sheds, halls and small shops, the State Library's front block and dome, RMIT Building 1's tower, Southern Cross Station's roof and Parliament House's base (structure, top height)
 TOWER={('3516',62.8),('8450',59.5),('7900',45.5),('7900',42.5),('7900',44.5),('5833',53.5),('5833',67.5),('1438',52.0),('805193',49.5),('805193',64.0)}
-WHOLE={('5833',39.5),('812676',34.9),('812676',22.3),('812895',41.0),('811750',70.6),('811022',36.5),('812654',34.0),('812654',33.0),('813526',31.0),('814028',32.5)}
+WHOLE={('5833',39.5),('812676',34.9),('812676',22.3),('812895',41.0),('811750',70.6),('811022',36.5),('812654',34.0),('812654',33.0),('813526',31.0),('814028',32.5),('815942',31.0),('815942',37.5),('815942',41.5),('815942',49.0)}
 # roofs that lean out over the street, and the height their edge starts from
 HANG={('5653',52.7):48,('5653',48.6):48}
 def write(name,b): open(O+name,'wb').write(gzip.compress(b,9));print(name,os.path.getsize(O+name))

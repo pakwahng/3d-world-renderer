@@ -635,6 +635,9 @@ function street(K, tools) {
     // north of La Trobe Street, up to Franklin Street
     queenN: { axis: 'v', kerb: [-476.8, -455.8], tram: [], cuts: vn, lanes: [-473, -459.4] }, elizabethN: { axis: 'v', kerb: [-244, -226], tram: [-238.8, -232], cuts: vn }, swanstonN: { axis: 'v', kerb: [-12.4, 3.6], tram: [], cuts: vn }, williamN: { axis: 'v', kerb: [-709.4, -688.2], tram: [-702.2, -695.4], cuts: vn },
     russellN: { axis: 'v', kerb: [218, 241], tram: [], cuts: [653.2, 785], lanes: [221.8, 225, 233.8, 237.2] }, mackenzie: { axis: 'u', kerb: [773.2, 786.4], tram: [], cuts: [230, 372], small: 1 }, exhibitionN: { axis: 'v', kerb: [450, 463.6], tram: [], cuts: [678, 742] },
+    // around Flagstaff Gardens
+    spencerN: { axis: 'v', kerb: [-1175.6, -1152.4], tram: [], cuts: [653.2, 782, 907, 1018], lanes: [-1172, -1168.4, -1159.8, -1156.2] }, kingN: { axis: 'v', kerb: [-943, -920.8], tram: [], cuts: [653.2, 782, 907, 1030], lanes: [-939.6, -936, -928, -924.6] },
+    jeffcott: { axis: 'u', kerb: [775, 789.4], tram: [], cuts: [-1260, -1166.8, -933.2] }, batman: { axis: 'u', kerb: [897.6, 918.6], tram: [], cuts: [-1260, -1166.8, -933.2] },
     therryW: { axis: 'u', kerb: [1028.7, 1036], tram: [], cuts: [-400, -236], small: 1 }, therry: { axis: 'u', kerb: [1025.6, 1039], tram: [], cuts: [-236, -62] },
     elizabethT: { axis: 'v', kerb: [-244.3, -224.6], tram: [-236.8, -231], cuts: [905.7, 1032] }, elizabethV: { axis: 'v', kerb: [-250.5, -217.4], tram: [-236.8, -231], cuts: [1032, 1120] },
     beckett: { axis: 'u', kerb: [772.4, 787.4], tram: [], cuts: [-698.8, -590, -467.7, -238.3, -5], small: 1 }, franklin: { axis: 'u', kerb: [895.2, 917.2], tram: [], cuts: us.slice(0, 3), lanes: [899, 902.6, 909.8, 913.4] },
@@ -661,7 +664,7 @@ function street(K, tools) {
   for (const [u, runs] of CENTRE) for (const [a, b] of runs) for (const d of [-0.12, 0.12]) strip(u + d, a, u + d, b, 0.1);
   for (const [a, b] of [[-434, -416], [-411, -396], [-390, -368], [-340, -317], [-312, -296], [-279, -273], [-220, -202], [-114, -98], [-82, -56], [75, 87], [188, 211]]) for (const d of [-0.12, 0.12]) strip(a, 419.6 + d, b, 419.6 + d, 0.1);
   for (const [a, b] of [[-901, -847], [-805, -724]]) for (const d of [-0.12, 0.12]) strip(a, 422.5 + d, b, 422.5 + d, 0.1);
-  signals([...[S.flinders, S.collins, S.lonsdale, S.latrobe].flatMap((x) => [S.queen, S.elizabeth, S.swanston, S.russell].map((y) => [x, y])), [S.bourkeW, S.queen], [S.bourkeW, S.elizabeth], [S.bourkeE, S.swanston], [S.bourkeE, S.russell], ...[S.flindersE, S.collins, S.bourkeE2, S.lonsdaleE, S.latrobe].map((x) => [x, S.exhibition]), ...[S.collinsW, S.bourkeWW, S.lonsdaleW, S.latrobeW].map((x) => [x, S.william]), ...[S.flindersK, S.collinsK, S.bourkeK, S.lonsdaleK, S.latrobeK].map((x) => [x, S.king]), ...[S.flindersP, S.collinsP, S.bourkeP, S.lonsdaleP, S.latrobeP].map((x) => [x, S.spencer]), [S.flindersG, S.spring], [S.collinsG, S.spring], [S.bourkeG, S.spring], [S.lonsdaleG, S.springNN], [S.latrobeG, S.springNN], ...[S.queenN, S.elizabethN, S.swanstonN].map((y) => [S.beckett, y]), [S.franklin, S.queenN], [S.franklin, S.elizabethN], [S.therry, S.elizabethT]]);
+  signals([...[S.flinders, S.collins, S.lonsdale, S.latrobe].flatMap((x) => [S.queen, S.elizabeth, S.swanston, S.russell].map((y) => [x, y])), [S.bourkeW, S.queen], [S.bourkeW, S.elizabeth], [S.bourkeE, S.swanston], [S.bourkeE, S.russell], ...[S.flindersE, S.collins, S.bourkeE2, S.lonsdaleE, S.latrobe].map((x) => [x, S.exhibition]), ...[S.collinsW, S.bourkeWW, S.lonsdaleW, S.latrobeW].map((x) => [x, S.william]), ...[S.flindersK, S.collinsK, S.bourkeK, S.lonsdaleK, S.latrobeK].map((x) => [x, S.king]), ...[S.flindersP, S.collinsP, S.bourkeP, S.lonsdaleP, S.latrobeP].map((x) => [x, S.spencer]), [S.flindersG, S.spring], [S.collinsG, S.spring], [S.bourkeG, S.spring], [S.lonsdaleG, S.springNN], [S.latrobeG, S.springNN], ...[S.queenN, S.elizabethN, S.swanstonN].map((y) => [S.beckett, y]), [S.franklin, S.queenN], [S.franklin, S.elizabethN], [S.therry, S.elizabethT], ...[S.jeffcott, S.batman].flatMap((x) => [[x, S.spencerN], [x, S.kingN]])]);
   tram(-185, -274.5, 'u', 33, 0); tram(105, -277.7, 'u', 24, 1);
   tram(75, -40.6, 'u', 33, 0); tram(-330, -43.8, 'u', 24, 1);
   tram(-7.5, -200, 'v', 33, 0); tram(-3, 32, 'v', 24, 1);
@@ -743,7 +746,24 @@ function market(K, tools) {
   tram(-910, 888.4, 'u', 33, 0); tram(-610, 891, 'u', 24, 1);
 }
 
+// St James Old Cathedral: a brick nave behind a square tower that turns eight-sided near the top.
+// Dudley Street, just north of it, runs 5.5 degrees off the city grid.
+function flagstaff(K, tools) {
+  const { block, pitch, round, four, east, west, south } = K, BRICKS = '#7d5f50', STONE = '#cdbf9f', SLATE = '#7c7a78', u = -961.2, v = 930.9, h = 3.05;
+  block(-968, -954.6, 933.8, 965.6, 24, 33, BRICKS); pitch(-968.4, -954.2, 933.8, 965.6, 33, 37.4, 'v', SLATE, BRICKS);
+  block(-971.2, -952.4, 953.6, 958, 24, 30.6, BRICKS, SLATE);
+  const nave = [['w', null, 31.6, { n: 6, r: 1, ww: 0.34, wh: 0.6, t: 'a', trim: STONE }], ['b', 31.6, 32.3, { c: BRICKS }], ['co', 32.3, 33, { d: 0.35, c: STONE }]];
+  east(934, 953.4, -954.5, BRICKS, nave, { g: [26, 26, 26, 26, 26] }); west(934, 953.4, -968.1, BRICKS, nave, { g: [25, 25, 25, 25, 25] });
+  for (const [a, b] of [[-968, -964.4], [-958, -954.6]]) south(a, b, 933.7, BRICKS, [['w', null, 31.6, { n: 1, r: 1, ww: 0.3, wh: 0.5, t: 'a', trim: STONE }], ['b', 31.6, 32.3, {}], ['co', 32.3, 33, { d: 0.35, c: STONE }]], { g: [25.4, 25.4, 25.4, 25.4, 25.4] });
+  block(u - h, u + h, v - h, v + h, 24, 41.6, BRICKS, STONE);
+  four(u, v, h + 0.05, (b) => drawFront(null, null, { board: b, c: BRICKS, g: [25.4, 25.4, 25.4, 25.4, 25.4], k: [['w', null, 33, { n: 1, r: 1, ww: 0.28, wh: 0.6, t: 'a', trim: STONE }], ['co', 33, 33.6, { d: 0.25, c: STONE }], ['b', 33.6, 36.4, {}], ['co', 36.4, 36.9, { d: 0.2, c: STONE }], ['w', 36.9, 41, { n: 2, r: 1, ww: 0.4, wh: 0.76, t: 'a', trim: STONE }], ['co', 41, 41.9, { d: 0.4, c: STONE }]] }, 990));
+  round(u, v, [[3.1, 41.6], [3.1, 46.4], [3.35, 46.6], [3.35, 47.2]], BRICKS, 8, Math.PI / 8); round(u, v, dome(3, 47.2, 1.9), '#8f959a', 16);
+  for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4, b = K.board(u, v, u + Math.cos(a), v + Math.sin(a)); b.pane(-0.5, 0.5, 43, 45.6, 2.92, '#2f3638', 1, 1); }
+  const D = ways(kit({ ...tools, grid: tools.grid + 5.5 * Math.PI / 180 }), tools);
+  D.lay({ dudley: { axis: 'u', kerb: [1116, 1134.6], tram: [], cuts: [-1068, -829], lanes: [1119.6, 1123, 1127.6, 1131] } });
+}
+
 export function build(tools) {
   const K = kit(tools), S = tools.shapes;
-  station(K, S.station); cathedral(K); square(K, S.square); towers(K, tools); library(K, tools); rmit(K); court(K, tools); cross(K, tools); spring(K, tools); roofs(K); street(K, tools); market(K, tools);
+  station(K, S.station); cathedral(K); square(K, S.square); towers(K, tools); library(K, tools); rmit(K); court(K, tools); cross(K, tools); spring(K, tools); roofs(K); street(K, tools); market(K, tools); flagstaff(K, tools);
 }
