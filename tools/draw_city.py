@@ -7,7 +7,7 @@ O=W+'data/drawn/';os.makedirs(O,exist_ok=True);OX,OY=2000,-250
 ANG=np.radians(21.4);CU,SU=np.cos(ANG),np.sin(ANG)
 uv=lambda p:np.c_[(p[:,0]-OX)*CU+(p[:,1]-OY)*SU,-(p[:,0]-OX)*SU+(p[:,1]-OY)*CU]
 xy=lambda u,v:(u*CU-v*SU,u*SU+v*CU)
-AT=dict(FL=-269.9,FN=-159.3,CO=-47.7,SW=-4.7,EL=-241.8,LC=72.6,BO=188.7,RU=230.4,QU=-467.7,LB=304.7,LO=416.0)
+AT=dict(FL=-269.9,FN=-159.3,CO=-47.7,SW=-4.7,EL=-241.8,LC=72.6,BO=188.7,RU=230.4,QU=-467.7,LB=304.7,LO=416.0,LL=536.3)
 # drawn by hand in landmarks.js, so left out of the plain buildings
 LANDMARK={'9362':'cathedral','4817':'station',**{k:'square' for k in('6667','5928','5929','6359','6815','2338')}}
 # single parts drawn by hand: the GPO clock tower, St Michael's bell tower and the Women's Centre towers (structure, top height)
@@ -18,7 +18,7 @@ def write(name,b): open(O+name,'wb').write(gzip.compress(b,9));print(name,os.pat
 def main():
     g=np.load(W+'ground.npz');G=g['G'];col=np.load(W+'colours.npz');R=parts();n=len(R)
     gh=lambda x,y:G[np.clip((np.asarray(y)-Y0).astype(int),0,NY-1),np.clip((np.asarray(x)-X0).astype(int),0,NX-1)]
-    sid=[r[3] for r in R];mid=np.array([r[0][0].mean(0) for r in R]);mu=uv(mid);near=(np.abs(mu[:,0]+105)<435)&(np.abs(mu[:,1]-10)<490);core={sid[i] for i in np.nonzero(near)[0]};own={i:k[-4:] for i,k in enumerate(sid) if k in core}
+    sid=[r[3] for r in R];mid=np.array([r[0][0].mean(0) for r in R]);mu=uv(mid);near=(np.abs(mu[:,0]+105)<435)&(np.abs(mu[:,1]-70)<550);core={sid[i] for i in np.nonzero(near)[0]};own={i:k[-4:] for i,k in enumerate(sid) if k in core}
     skip={i for i in range(n) if own.get(i) in LANDMARK or R[i][4]!='Structure' or (own.get(i),round(float(R[i][2] or 0),1)) in TOWER and R[i][1]>=28}
     # height of the tallest thing on every half metre
     im=Image.new('I',(NX*2,NY*2),0);d=ImageDraw.Draw(im)
@@ -88,10 +88,10 @@ def main():
                     k=a[1-ax]+(b_[1-ax]-a[1-ax])*(u-a[ax])/(b_[ax]-a[ax]);k=(k-at)*dr
                     if 2<k<45: best=min(best,k)
             if best<99: off.append(best)
-        if not off: print('no wall for',f['side'],f['a'],f['b']);continue
-        v=at+dr*float(np.median(off));flip=(ax==0 and dr<0) or (ax==1 and dr>0)
+        if not off and 'line' not in f: print('no wall for',f['side'],f['a'],f['b']);continue
+        v=at+dr*float(np.median(off)) if off else 0;va,vb=f.get('line',(v,v));flip=(ax==0 and dr<0) or (ax==1 and dr>0)
         # left end as seen from the street
-        l,r=(f['b'],f['a']) if flip else (f['a'],f['b']);p=xy(l,v) if ax==0 else xy(v,l);q=xy(r,v) if ax==0 else xy(v,r)
+        l,r=(f['b'],f['a']) if flip else (f['a'],f['b']);vl,vr=(vb,va) if flip else (va,vb);p=xy(l,vl) if ax==0 else xy(vl,l);q=xy(r,vr) if ax==0 else xy(vr,r)
         n_=xy(0,-dr) if ax==0 else xy(-dr,0);gs=[float(gh(p[0]+(q[0]-p[0])*t+n_[0]*2+OX,p[1]+(q[1]-p[1])*t+n_[1]*2+OY)) for t in np.linspace(0,1,5)]
         e=dict(p=[round(x,2) for x in p],q=[round(x,2) for x in q],g=[round(x,2) for x in gs],c=f['c'],k=[[k,z0,z1,o] for k,z0,z1,o in f['courses']]);e.update({k:f[k] for k in('roof','banner','blade') if k in f})
         if flip and 'banner' in f: W_=f['b']-f['a'];e['banner']=[f['banner'][0],*[(f['b']-y,f['b']-x) for x,y in f['banner'][1:]]]
