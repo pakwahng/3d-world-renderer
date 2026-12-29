@@ -130,6 +130,7 @@ export class Ground {
     this.cols = width / step;
     this.rows = height / step;
     for (let r = 0; r < this.rows; r++) for (let c = 1; c < this.cols; c++) h[r * this.cols + c] += h[r * this.cols + c - 1];
+    this.gaps = [];                                                      // corners of the centre that the council's survey leaves to the suburbs
     this.grid = new Map();
     this.learn(0);
   }
@@ -151,7 +152,7 @@ export class Ground {
   }
 
   // The streets that were drawn one by one. Everything else is the suburbs' business, once they have loaded.
-  paved(x, z) { const [w, s, e, n] = this.streets; return x > w && x < e && -z > s && -z < n; }
+  paved(x, z) { const [w, s, e, n] = this.streets; return x > w && x < e && -z > s && -z < n && !this.gaps.some((g) => x > g[0] && x < g[2] && -z > g[1] && -z < g[3]); }
 
   // Someone standing at y may be on a bridge, with more ground below.
   heightAt(x, z, y) {
@@ -197,11 +198,11 @@ export class Ground {
     const y = -z, best = new Map(), R = Math.ceil(reach / 50), cx = Math.floor(x / 50), cy = Math.floor(y / 50);
     for (let gx = cx - R; gx <= cx + R; gx++) for (let gy = cy - R; gy <= cy + R; gy++) {
       for (const [id, n] of this.grid.get(gx * 4096 + gy) || []) {
-        const [name, kind, pts] = this.roads[id];
+        const [name, kind, pts, , up] = this.roads[id];
         const [ax, ay] = pts[n], [bx, by] = pts[n + 1], dx = bx - ax, dy = by - ay;
         const t = Math.min(1, Math.max(0, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
         const px = ax + t * dx, py = ay + t * dy, d = Math.hypot(px - x, py - y);
-        if (d <= reach && (!best.has(name) || best.get(name).d > d)) best.set(name, { name, kind, d, x: px, z: -py, heading: Math.atan2(dx, dy) });
+        if (d <= reach && (!best.has(name) || best.get(name).d > d)) best.set(name, { name, kind, d, x: px, z: -py, heading: Math.atan2(dx, dy), floor: up && up[n] + (up[n + 1] - up[n]) * t });
       }
     }
     return [...best.values()].sort((a, b) => a.d - b.d);
@@ -214,10 +215,13 @@ export class Ground {
     return { street: near[0].name, cross: cross ? cross.name : null, at: cross && cross.d < 14 };
   }
 
-  nearestDrive(x, z) {
+  // Whether a road passes a spot at the height someone is at, not over or under them.
+  level(road, floor) { return floor === undefined || Math.abs((road.floor ?? this.heightAt(road.x, road.z)) - floor) < 3; }
+
+  nearestDrive(x, z, floor) {
     for (const reach of [120, 400, 1500]) {
       const cost = (r) => r.d + ({ service: 90, residential: 30, living_street: 60 }[r.kind] || 0);
-      const hits = this.nearRoads(x, z, reach).filter((r) => !['pedestrian', 'motorway', 'trunk'].includes(r.kind) && !this.blocked(r.x, r.z) && this.walkable(r.x, r.z, 30));
+      const hits = this.nearRoads(x, z, reach).filter((r) => !['pedestrian', 'motorway', 'trunk'].includes(r.kind) && !this.blocked(r.x, r.z, r.floor) && this.walkable(r.x, r.z, 30) && this.level(r, floor));
       if (hits.length) return hits.sort((a, b) => cost(a) - cost(b))[0];
     }
     return null;

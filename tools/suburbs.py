@@ -3,7 +3,8 @@
 near/  every building outline with a pitched roof, roads with verges and lines, parks, trees
 mid/   one plain box per building, fewer trees, and a painted ground picture
 far/   whole street blocks as one shape, towers as boxes, 4 km of ground to a picture
-Usage: python tools/suburbs.py [radius in metres]
+Usage: python tools/suburbs.py [radius in metres] [squares]
+With squares, such as 0_0,0_1, only those are made again and the drawn city is left alone. The map data then only has to cover them.
 """
 from suburbs_land import *
 import mapbox_earcut as ec, collections, heapq, shutil, shapely.ops, shapely.geometry
@@ -12,7 +13,7 @@ from shapely.strtree import STRtree
 
 OUT = CITY + 'suburbs/'
 CELL = 1000
-HOLE = shapely.box(*PAVED)
+HOLE = shapely.box(*PAVED).difference(shapely.union_all([shapely.box(*g) for g in GAPS]))
 WALLS = ['#9a6350', '#875347', '#b39070', '#e4dccb', '#d8cdb4', '#efece4', '#cfd2d0', '#b7ab98', '#9aa0a0', '#77706a', '#c7b08a', '#dfe3e2']
 ROOFS = ['#9a6a58', '#87594c', '#a87f68', '#7f8588', '#9aa0a2', '#b9bdbd', '#5a5e62', '#6e6a66', '#cfd1ce', '#85796c']
 # what the ground is made of: 0 water 1 grass 2 pitch 3 wood 4 sand 5 hard 6 ballast 7 verge 8 path 9 asphalt 10 line 11 rail
@@ -168,8 +169,9 @@ def drawn_mask():
     m = nd.binary_closing(m, iterations=1); return lambda p: m[np.clip(((p[:, 1] + 2750) / 5).astype(int), 0, 1099), np.clip(((p[:, 0] + 2750) / 5).astype(int), 0, 1099)]
 
 
-def lift_down(D):
+def lift_down(D, keep=False):
     """The drawn city outside its paved streets stood on a few false hills. Bring those walls and trees to the ground."""
+    if keep: return np.frombuffer(unzip(CITY + 'drawn/trees.bin'), '<f4').reshape(-1, 7)
     b, n, q = walls(); q = q.copy(); x, y = (q[0] + q[2]) / 40, (q[1] + q[3]) / 40; out = ~shapely.contains_xy(HOLE, x, y); z = sample(D['T'], -D['half'], -D['half'], STEP, x, y)
     low = out & (q[4] / 20 > z - .8) & (q[4] <= q[6] + 60); q[6][low] = np.round(z[low] * 20); q[4][low] = np.round(z[low] * 20 - 20); print('walls let down', int(low.sum()))
     open(CITY + 'drawn/buildings.bin', 'wb').write(gzip.compress(b[:16] + q.astype('<i4').tobytes() + b[16 + n * 28:], 9, mtime=0))
@@ -359,24 +361,32 @@ def cell(ij):
 
 def main():
     global D
+    some = [tuple(map(int, s.split('_'))) for s in sys.argv[2].split(',')] if len(sys.argv) > 2 else None
     D = load(); reach = radius(); D['roads'], D['joins'] = lines(D)
     D['tree'] = STRtree(D['g']); D['road_tree'] = STRtree([r['line'] for r in D['roads']]); D['areas_tree'] = STRtree([p for _, p in D['areas']])
-    old = lift_down(D); box = (old[:, 0].min(), old[:, 1].min(), old[:, 0].max(), old[:, 1].max()); inside = lambda x, y: (x > box[0]) & (x < box[2]) & (y > box[1]) & (y < box[3])
+    old = lift_down(D, bool(some)); box = (old[:, 0].min(), old[:, 1].min(), old[:, 0].max(), old[:, 1].max()); inside = lambda x, y: (x > box[0]) & (x < box[2]) & (y > box[1]) & (y < box[3]) & ~np.any([(x > a) & (x < c) & (y > b) & (y < d) for a, b, c, d in GAPS], 0)
     rng = np.random.default_rng(5); ct = json.load(open(RAW + 'trees.json')); p = world([[q['longitude'], q['latitude']] for q in ct if q['latitude']]); dia = np.array([q['diameter_breast_height'] or 20 for q in ct if q['latitude']]); town = STRtree(shapely.points(p)); C_ = np.c_[p, np.clip(3 + dia * .22, 3.5, 24), 0 * dia, rng.integers(0, 3, len(p))]; C_ = C_[~inside(C_[:, 0], C_[:, 1])]
     o = pq.read_table(RAW + 'land.parquet', columns=['geometry'], filters=[('class', '=', 'tree')]); q = shapely.from_wkb(o['geometry'].to_numpy(zero_copy_only=False)); q = world(shapely.get_coordinates(q[shapely.get_type_id(q) == 0])); q = q[~inside(q[:, 0], q[:, 1]) & (np.abs(q) < D['half']).all(1)]; near = town.query(shapely.buffer(shapely.points(q), 6))[0]; q = q[~np.isin(np.arange(len(q)), near)]
     D['trees'] = np.vstack([C_, np.c_[q, 5 + rng.random(len(q)) * 8, 0 * q[:, 0], rng.integers(0, 3, len(q))]]); D['council_trees'] = inside
-    for n in ('near', 'mid', 'far'): shutil.rmtree(OUT + n, ignore_errors=True); os.makedirs(OUT + n)
+    for n in () if some else ('near', 'mid', 'far'): shutil.rmtree(OUT + n, ignore_errors=True); os.makedirs(OUT + n)
     m = int(np.ceil(reach / CELL)); todo = [(i, j) for i in range(-m, m) for j in range(-m, m) if np.hypot(i + .5, j + .5) * CELL < reach + 350]
+    todo = some or todo
     with Pool(os.cpu_count()) as pool: got = [g for g in pool.imap_unordered(cell, todo, 1) if g]
     far = collections.defaultdict(list)
     for g in got: far[(g['ij'][0] // 4, g['ij'][1] // 4)].append(g)
     fs = 0
     for (a, b), gs in far.items():
         im = Image.new('RGB', (1024, 1024), LOT); arr = {}
+        if some:
+            im = Image.open(f'{OUT}far/{a}_{b}.webp').convert('RGB'); raw = unzip(f'{OUT}far/{a}_{b}.bin'); size = struct.unpack('<I', raw[:4])[0]; tags = tuple(f'{i}_{j}_' for i, j in todo)
+            arr = {k: np.frombuffer(raw, '<' + kind, m, 4 + size + at) for k, (kind, at, m) in json.loads(raw[4:4 + size])['a'].items() if not k.startswith(tags)}
         for g in gs:
             i, j = g['ij']; im.paste(g['im'], ((i - a * 4) * 256, (3 - (j - b * 4)) * 256))
             for k, v in g['F'].items(): arr[f'{i}_{j}_{k}'] = v
         im.save(f'{OUT}far/{a}_{b}.webp', quality=78, method=6); fs += pack(f'{OUT}far/{a}_{b}.bin', arr)
+    if some:
+        info = json.load(open(OUT + 'index.json')); info.update(hole=PAVED, gaps=GAPS, cells=sorted([*c] for c in {*map(tuple, info['cells']), *(g['ij'] for g in got)}))
+        json.dump(info, open(OUT + 'index.json', 'w'), separators=(',', ':'), ensure_ascii=False); print('squares made again', [(g['ij'], g['n']) for g in got]); return
     # suburb names, at a point inside each
     hoods = []
     t = pq.read_table(RAW + 'division_area.parquet', columns=['geometry', 'names', 'subtype', 'class'])
@@ -385,7 +395,7 @@ def main():
         g = shapely.transform(shapely.from_wkb(r['geometry']), lambda c: ll2m(c) - [OX, OY]); g = max(getattr(g, 'geoms', [g]), key=lambda p: p.area); g = shapely.make_valid(g) if not g.is_valid else g; q = g.representative_point() if not g.contains(g.centroid) else g.centroid
         if g.area > 8e7 or r['names']['primary'] in {h[0] for h in hoods}: continue
         if g.distance(shapely.Point(0, 0)) < reach: s = np.array(g.simplify(25).exterior.coords); hoods.append([r['names']['primary'], round(q.x), round(q.y), np.round(s).astype(int).reshape(-1).tolist()])
-    json.dump(dict(reach=reach, half=int(D['half']), cell=CELL, hole=PAVED, walls=WALLS, roofs=ROOFS, paint=PAINT, lot=LOT, kinds=KINDS, cells=sorted([*g['ij']] for g in got), hoods=hoods), open(OUT + 'index.json', 'w'), separators=(',', ':'), ensure_ascii=False)
+    json.dump(dict(reach=reach, half=int(D['half']), cell=CELL, hole=PAVED, gaps=GAPS, walls=WALLS, roofs=ROOFS, paint=PAINT, lot=LOT, kinds=KINDS, cells=sorted([*g['ij']] for g in got), hoods=hoods), open(OUT + 'index.json', 'w'), separators=(',', ':'), ensure_ascii=False)
     print('squares', len(got), 'buildings', sum(g['n'] for g in got), 'trees mapped and all', np.sum([g['trees'] for g in got], 0), 'most triangles in a square', max(g['tris'] for g in got))
     kb = lambda n, e: sum(os.path.getsize(f'{OUT}{n}/{f}') for f in os.listdir(OUT + n) if f.endswith(e)) / 1e6
     for n in ('near', 'mid', 'far'): print(n, 'MB', round(kb(n, 'bin'), 2), 'pictures', round(kb(n, 'webp'), 2))

@@ -78,13 +78,14 @@ async function start() {
   if (city.suburbs) {
     try {
       suburbs = ground.suburbs = await Suburbs.load(scene, base, tiles, touch);
+      ground.gaps = suburbs.info.gaps || [];
       suburbs.onroads = (cell, roads, decks) => {
         const from = ground.roads.length;
         if (cell.known) return;
         cell.known = true;
         const X = cell.i * 1000, Y = cell.j * 1000, kinds = suburbs.info.kinds, put = (name, k, line) => ground.roads.push([name, kinds[k], line]);
         for (const [name, k, v] of roads) { const line = []; for (let n = 0; n < v.length; n += 2) line.push([X + v[n], Y + v[n + 1]]); put(name, k, line); }
-        for (const d of decks) if (d.name && d.k < 10) put(d.name, d.k, d.line.map((p) => [X + p[0], Y + p[2]]));
+        for (const d of decks) if (d.name && d.k < 10) ground.roads.push([d.name, kinds[d.k], d.line.map((p) => [X + p[0], Y + p[2]]), 1, d.line.map((p) => p[1])]);
         ground.learn(from);
       };
     } catch (e) { console.warn('The suburbs did not load', e); }

@@ -30,7 +30,7 @@ header button:hover, #touch-view:hover, #places button:hover { background: var(-
 
 #modes { position: fixed; left: 50%; bottom: var(--base); transform: translateX(-50%); display: flex; background: var(--stone); border-radius: 8px; padding: 4px; }
 #modes button { min-width: 84px; border-radius: 5px; }
-#modes button:hover { background: var(--stone-2); }
+#modes button:not([aria-pressed=true]):hover { background: var(--stone-2); }
 #modes [aria-pressed=true], #detail [aria-pressed=true] { background: var(--yellow); color: #14181a; }
 #hint { position: fixed; left: 50%; bottom: calc(var(--base) + 62px); transform: translateX(-50%); margin: 0; padding: 4px 12px; background: #1d2327d9; border-radius: 5px; font-size: 15px; white-space: nowrap; transition: opacity .5s; pointer-events: none; }
 #hint.gone { opacity: 0; }

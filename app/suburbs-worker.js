@@ -40,7 +40,7 @@ function height(X, Y) {
 }
 const post = (X, Y) => land.z[Math.round((Y + land.half) / S) * land.n + Math.round((X + land.half) / S)];
 
-const inHole = (X, Y) => { const [a, b, c, d] = look.hole; return X > a && X < c && Y > b && Y < d; };
+const inHole = (X, Y) => { const [a, b, c, d] = look.hole; return X > a && X < c && Y > b && Y < d && !look.gaps.some((g) => X > g[0] && X < g[2] && Y > g[1] && Y < g[3]); };
 
 function terrain([ci, cj], coarse) {
   const x0 = ci * 1000, y0 = cj * 1000, [hx0, hy0, hx1, hy1] = look.hole, beside = x0 <= hx1 && x0 + 1000 >= hx0 && y0 <= hy1 && y0 + 1000 >= hy0;
