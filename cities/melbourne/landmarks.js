@@ -411,6 +411,27 @@ function rmit(K) {
 }
 
 // Slate mansard caps on the old hospital building in Queen Street, and pinnacles on two churches
+// The Supreme Court on William Street: the library dome over its ring of columns
+function court(K, { pair }) {
+  const { at, round } = K, [solid] = pair(...at(-642.6, 358.4)), u = -642.6, v = 358.4, S = '#c3b89c', S2 = '#d6ccb2', D = '#6f7a7c', D2 = '#8a9595';
+  round(u, v, [[15.4, 32], [15.4, 36.2], [15.8, 36.5], [15.8, 37.2], [13, 37.3]], S, 32);
+  round(u, v, [[11.6, 37], [11.6, 46.6]], S, 32);
+  for (let k = 0; k < 24; k++) {
+    const a = k * Math.PI / 12, b = a + Math.PI / 24;
+    round(u + 14 * Math.cos(a), v + 14 * Math.sin(a), [[0.75, 37.2], [0.62, 37.7], [0.52, 45.4], [0.78, 45.9], [0.78, 46.6]], S2, 8);
+    if (k % 2) round(u + 11.2 * Math.cos(b), v + 11.2 * Math.sin(b), [[0.75, 38.6], [0.75, 44], [0.001, 44.6]], '#39424a', 8);
+  }
+  round(u, v, [[14.8, 46.5], [14.8, 47.4], [15.4, 47.7], [15.4, 48.4], [12.4, 48.5], [12.4, 50.6], [12.8, 50.8], [12.8, 51.3], [11.6, 51.4]], S2, 32);
+  round(u, v, dome(11.6, 51.4, 8.6, 0.95).slice(0, 8), D, 32);
+  // ribs down the dome
+  const R = dome(11.75, 51.4, 8.75, 0.95).slice(0, 8);
+  for (let k = 0; k < 16; k++) {
+    const a = k * Math.PI / 8, e = 0.24, P = ([r, z], s) => [u + r * Math.cos(a) - s * e * Math.sin(a), v + r * Math.sin(a) + s * e * Math.cos(a), z], q = (p) => { const [x, y] = at(p[0], p[1]); return [x, p[2], -y]; };
+    for (let n = 0; n < R.length - 1; n++) solid.face([q(P(R[n], -1)), q(P(R[n], 1)), q(P(R[n + 1], 1)), q(P(R[n + 1], -1))], rgb(D2));
+  }
+  round(u, v, [[2.7, 59.4], [2.7, 60.2], [1.9, 60.3], [1.9, 62.4], [2.3, 62.6], [2.3, 62.9], ...dome(1.9, 62.9, 1.5).slice(0, 8), [0.001, 64.4]], S2, 12);
+}
+
 function roofs(K) {
   const { round } = K, SL = '#4d5054', L = '#aba796';
   round(-485.4, 566, [[5.4, 43.4], [3.1, 47.8], [3.3, 47.9], [3.2, 48.3], [0.001, 49.4]], SL, 4, Math.PI / 4);
@@ -431,7 +452,7 @@ function street(K, { pair, paint, land, grid }) {
     }
   };
   // Each street: which way it runs, its kerbs, the edges of the tram lanes, and where cross streets cut it.
-  const us = [-467.7, -238.3, -5, 230.4], ue = [230.4, 460.2], vs = [-276, -43.7, 72.6, 188.7, 304.7, 421, 536.3, 653.2];
+  const us = [-467.7, -238.3, -5, 230.4], ue = [230.4, 460.2], uw = [-698.8, -467.7], vs = [-276, -43.7, 72.6, 188.7, 304.7, 421, 536.3, 653.2];
   const S = {
     flinders: { axis: 'u', kerb: [-288.1, -263.7], tram: [-280.9, -272.5], cuts: us }, collins: { axis: 'u', kerb: [-52.9, -34.6], tram: [-46.7, -39], cuts: [...us, 460.2] },
     elizabeth: { axis: 'v', kerb: [-247, -229.7], tram: [-240.8, -233.7], cuts: vs }, swanston: { axis: 'v', kerb: [-10.4, 0.4], tram: [], cuts: vs }, lane: { axis: 'u', kerb: [-162.6, -156], tram: [], cuts: [-460, -250, -241, -13, 3, 222], small: 1 },
@@ -440,6 +461,12 @@ function street(K, { pair, paint, land, grid }) {
     bourkeW: { axis: 'u', kerb: [178.2, 198.2], tram: [184.7, 191.4], cuts: us.slice(0, 2) }, mall: { axis: 'u', kerb: [181.6, 196.6], tram: [], cuts: us.slice(1, 3) }, bourkeE: { axis: 'u', kerb: [178.2, 196.2], tram: [185.3, 192.2], cuts: us.slice(2) },
     queen: { axis: 'v', kerb: [-480.8, -457.8], tram: [], cuts: vs, lanes: [-476.6, -473, -465.6, -462] }, russell: { axis: 'v', kerb: [214.9, 237.9], tram: [], cuts: vs, lanes: [219, 222.6, 230.2, 233.8] },
     exhibition: { axis: 'v', kerb: [447.6, 472.7], tram: [], cuts: vs, lanes: [451.4, 455, 465.4, 469] },
+    // William Street and the blocks between it and Queen Street
+    william: { axis: 'v', kerb: [-712.3, -691], tram: [-704.6, -698.1], cuts: [-157, ...vs.slice(1)] },
+    flindersW: { axis: 'u', kerb: [-286.4, -262.4], tram: [-281.7, -269.6], cuts: [-598, -467.7] }, laneW: { axis: 'u', kerb: [-160.8, -155.8], tram: [], cuts: [-602, -467.7], small: 1 },
+    collinsW: { axis: 'u', kerb: [-52.2, -34.2], tram: [-46.5, -38], cuts: uw }, littleW: { axis: 'u', kerb: [70.1, 78.1], tram: [], cuts: uw, small: 1 }, bourkeWW: { axis: 'u', kerb: [179.2, 198.2], tram: [186.2, 195], cuts: uw },
+    littleBW: { axis: 'u', kerb: [301.2, 307.2], tram: [], cuts: uw, small: 1 }, lonsdaleW: { axis: 'u', kerb: [409.5, 431.5], tram: [], cuts: uw, lanes: [413.2, 416.8, 424.6, 428.2] }, littleLW: { axis: 'u', kerb: [532.8, 539], tram: [], cuts: uw, small: 1 },
+    latrobeW: { axis: 'u', kerb: [642, 663], tram: [649.4, 656.2], cuts: uw },
     // the blocks between Russell and Exhibition Streets, where most kerbs step sideways
     flindersE: { axis: 'u', kerb: [-286.8, -264.2], tram: [-278.4, -271.4], cuts: ue }, laneE: { axis: 'u', kerb: [-161, -153.6], tram: [], cuts: ue, small: 1 },
     littleE: { axis: 'u', kerb: [70, 78.4], tram: [], cuts: ue, small: 1 }, bourkeE2: { axis: 'u', kerb: [180.2, 198.4], tram: [185.2, 191.9], cuts: ue },
@@ -448,7 +475,7 @@ function street(K, { pair, paint, land, grid }) {
   for (const { axis, kerb, tram, cuts, small, lanes = [] } of Object.values(S)) for (let k = 0; k < cuts.length - 1; k++) {
     const a = cuts[k] + 19, b = cuts[k + 1] - 19;
     for (const c of tram) if (axis === 'u') strip(a, c, b, c, 0.12, yellow); else strip(c, a, c, b, 0.12, yellow);
-    for (const c of lanes) for (let x = a; x < b - 3; x += 9) strip(c, x, c, x + 3, 0.12);
+    for (const c of lanes) for (let x = a; x < b - 3; x += 9) axis === 'u' ? strip(x, c, x + 3, c, 0.12) : strip(c, x, c, x + 3, 0.12);
     
     for (let x = a + 6, n = 0; x < b; x += small ? 32 : 27, n++) for (const i of small ? [n % 2] : [0, 1]) {
       const s = i ? 1 : -1, c = kerb[i] + s * 0.8, u = axis === 'u' ? x : c, v = axis === 'u' ? c : x;
@@ -463,7 +490,7 @@ function street(K, { pair, paint, land, grid }) {
   for (const [u, runs] of CENTRE) for (const [a, b] of runs) for (const d of [-0.12, 0.12]) strip(u + d, a, u + d, b, 0.1);
   for (const [a, b] of [[-434, -416], [-411, -396], [-390, -368], [-340, -317], [-312, -296], [-279, -273], [-220, -202], [-114, -98], [-82, -56], [75, 87], [188, 211]]) for (const d of [-0.12, 0.12]) strip(a, 419.6 + d, b, 419.6 + d, 0.1);
   // crossings, stop lines and signals
-  for (const [X, Y] of [...[S.flinders, S.collins, S.lonsdale, S.latrobe].flatMap((x) => [S.queen, S.elizabeth, S.swanston, S.russell].map((y) => [x, y])), [S.bourkeW, S.queen], [S.bourkeW, S.elizabeth], [S.bourkeE, S.swanston], [S.bourkeE, S.russell], ...[S.flindersE, S.collins, S.bourkeE2, S.lonsdaleE, S.latrobe].map((x) => [x, S.exhibition])]) for (const i of [0, 1]) {
+  for (const [X, Y] of [...[S.flinders, S.collins, S.lonsdale, S.latrobe].flatMap((x) => [S.queen, S.elizabeth, S.swanston, S.russell].map((y) => [x, y])), [S.bourkeW, S.queen], [S.bourkeW, S.elizabeth], [S.bourkeE, S.swanston], [S.bourkeE, S.russell], ...[S.flindersE, S.collins, S.bourkeE2, S.lonsdaleE, S.latrobe].map((x) => [x, S.exhibition]), ...[S.collinsW, S.bourkeWW, S.lonsdaleW, S.latrobeW].map((x) => [x, S.william])]) for (const i of [0, 1]) {
     const s = i ? 1 : -1, u = Y.kerb[i] + s, v = X.kerb[i] + s, [x0, x1] = X.kerb, [y0, y1] = Y.kerb, xm = (x0 + x1) / 2, ym = (y0 + y1) / 2;
     for (const d of [0, 3.2]) { strip(u + s * d, x0, u + s * d, x1, 0.16); strip(y0, v + s * d, y1, v + s * d, 0.16); }
     strip(u + s * 4.8, i ? x0 : xm, u + s * 4.8, i ? xm : x1, 0.4); strip(i ? ym : y0, v + s * 4.8, i ? y1 : ym, v + s * 4.8, 0.4);
@@ -523,9 +550,10 @@ function street(K, { pair, paint, land, grid }) {
   tram(-236.3, 372, 'v', 33, 1); tram(-4.8, 352, 'v', 33, 0);
   tram(-3, 486, 'v', 33, 1);
   tram(-125, 655, 'u', 33, 0); tram(72, 651.5, 'u', 24, 1); tram(330, 190, 'u', 33, 0); tram(385, -40.6, 'u', 33, 0);
+  tram(-570, -39.8, 'u', 33, 0); tram(-560, 654.2, 'u', 33, 1); tram(-540, -274, 'u', 24, 1); tram(-575, 192.6, 'u', 33, 0);
 }
 
 export function build(tools) {
   const K = kit(tools), S = tools.shapes;
-  station(K, S.station); cathedral(K); square(K, S.square); towers(K, tools); library(K, tools); rmit(K); roofs(K); street(K, tools);
+  station(K, S.station); cathedral(K); square(K, S.square); towers(K, tools); library(K, tools); rmit(K); court(K, tools); roofs(K); street(K, tools);
 }
