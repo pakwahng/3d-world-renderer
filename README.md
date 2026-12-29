@@ -98,9 +98,13 @@ python tools/fetch_suburbs.py
 python tools/suburbs_land.py 20000
 python tools/suburbs.py 20000
 python tools/doncaster.py
+python tools/level_roads.py
+node tools/clear_walls.cjs http://localhost:8000/
 ```
 
-The number is the radius in metres. The suburbs steps take about ten minutes once the data is down, and also settle a few walls and trees in `drawn/` onto the ground, so run them after `index_city.py`.
+The last one needs Playwright and the site being served from this folder. It opens the viewer and clears every solid spot in the centre where nothing is drawn.
+
+The number is the radius in metres. The suburbs steps take about ten minutes once the data is down, and also settle a few walls and trees in `drawn/` onto the ground, so run them after `index_city.py`. To make only a few squares again, name them after the radius: `python tools/suburbs.py 20000 0_0,0_1`. A corner of the centre in Fitzroy is outside the council's survey, so the suburbs draw it (`GAPS` in `tools/suburbs_land.py`, and `gaps` in `city.json`).
 
 ## Adding a city
 

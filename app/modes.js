@@ -117,7 +117,7 @@ export class Drive {
   }
 
   enter(spot) {
-    const road = this.ground.nearestDrive(spot.x, spot.z);
+    const road = this.ground.nearestDrive(spot.x, spot.z, spot.floor) || this.ground.nearestDrive(spot.x, spot.z);
     if (road) this.place(road, spot.heading);
     this.car.visible = !this.inside;
   }
@@ -129,7 +129,7 @@ export class Drive {
     this.heading = h;
     // Keep left.
     const x = road.x - Math.cos(h) * 1.4, z = road.z - Math.sin(h) * 1.4;
-    this.car.position.y = this.ground.heightAt(road.x, road.z);
+    this.car.position.y = road.floor ?? this.ground.heightAt(road.x, road.z);
     const ok = !this.hits(x, z, h);
     this.car.position.set(ok ? x : road.x, this.car.position.y, ok ? z : road.z);
     this.speed = 0;
@@ -218,8 +218,8 @@ export class Drive {
   }
 
   toggleView() { this.inside = !this.inside; this.car.visible = !this.inside; this.follow(1); }
-  reset() { const r = this.ground.nearestDrive(this.car.position.x, this.car.position.z); if (r) this.place(r, this.heading); }
-  get spot() { return { x: this.car.position.x, z: this.car.position.z, heading: this.heading }; }
+  reset() { const p = this.car.position, r = this.ground.nearestDrive(p.x, p.z, p.y) || this.ground.nearestDrive(p.x, p.z); if (r) this.place(r, this.heading); }
+  get spot() { return { x: this.car.position.x, z: this.car.position.z, heading: this.heading, floor: this.car.position.y }; }
 }
 
 export class Walk {
@@ -230,11 +230,13 @@ export class Walk {
 
   enter(spot) {
     this.heading = spot.heading ?? 0;
-    this.y = undefined;
+    this.y = spot.floor;
     // Landing off-street usually means a rooftop or a building site, so start from the nearest street.
     const lanes = (r) => r.d + (r.kind === 'service' ? 40 : 0);
-    const [road] = this.ground.nearRoads(spot.x, spot.z, 90).filter((r) => !this.ground.blocked(r.x, r.z)).sort((p, q) => lanes(p) - lanes(q));
+    const [road] = this.ground.nearRoads(spot.x, spot.z, 90).filter((r) => !this.ground.blocked(r.x, r.z, r.floor) && this.ground.level(r, spot.floor)).sort((p, q) => lanes(p) - lanes(q));
     if (road && road.d > (this.ground.paved(spot.x, spot.z) ? 14 : 5)) spot = { x: road.x, z: road.z, heading: spot.heading };
+    // on a bridge, stand on it and not in the water below
+    if (road && road.floor !== undefined) { spot = { x: road.x, z: road.z, heading: spot.heading }; this.y = road.floor; }
     let at = null;
     for (let r = 0; r < 60 && !at; r += 2) for (let a = 0; a < 6.28; a += 0.5) {
       const x = spot.x + Math.cos(a) * r, z = spot.z + Math.sin(a) * r;
@@ -242,14 +244,14 @@ export class Walk {
     }
     if (!at) at = this.ground.nearestDrive(spot.x, spot.z) || spot;
     // Start with a view along the street, not a face full of wall.
-    const wall = (h) => [4, 8, 12, 16, 20].some((d) => this.ground.blocked(at.x + Math.sin(h) * d, at.z - Math.cos(h) * d));
+    const wall = (h) => [4, 8, 12, 16, 20].some((d) => this.ground.blocked(at.x + Math.sin(h) * d, at.z - Math.cos(h) * d, this.y));
     if (road && (spot.heading === undefined || wall(this.heading))) {
       const back = road.heading + Math.PI;
       const turned = Math.cos(road.heading - this.heading) < 0 ? [back, road.heading] : [road.heading, back];
       this.heading = turned.find((h) => !wall(h)) ?? turned[0];
     }
     this.x = at.x; this.z = at.z; this.pitch = 0.06;
-    this.y = this.ground.heightAt(this.x, this.z);
+    this.y = this.ground.heightAt(this.x, this.z, this.y);
     this.vel.set(0, 0);
     this.update(0, { x: 0, y: 0 });
   }
@@ -284,5 +286,5 @@ export class Walk {
     cam.lookAt(this.x + s * cp, cam.position.y + Math.sin(this.pitch), this.z - c * cp);
   }
 
-  get spot() { return { x: this.x, z: this.z, heading: this.heading }; }
+  get spot() { return { x: this.x, z: this.z, heading: this.heading, floor: this.y }; }
 }

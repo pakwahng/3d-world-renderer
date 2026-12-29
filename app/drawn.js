@@ -168,6 +168,7 @@ const CHUNK = 120;
 export class DrawnCity {
   constructor(renderer, scene, base, info, low, land, suburbs) {
     this.paved = suburbs && suburbs.hole;
+    this.gaps = (suburbs && suburbs.gaps) || [];
     this.keep = new Set(suburbs && suburbs.bridges);
     this.land = land;
     Object.assign(this, { renderer, scene, base, low: true, quality: 1, ease: 1, radius: 4500, changed: false, busy: true, loadedRoots: 0 });
@@ -277,7 +278,7 @@ export class DrawnCity {
   }
 
   // The ground is drawn here only where the suburbs leave a gap for it.
-  shown(x, y) { const p = this.paved; return !p || (x > p[0] && x < p[2] && y > p[1] && y < p[3]); }
+  shown(x, y) { const p = this.paved; return !p || (x > p[0] && x < p[2] && y > p[1] && y < p[3] && !this.gaps.some((g) => x > g[0] && x < g[2] && y > g[1] && y < g[3])); }
 
   async fronts(at) {
     const [{ fronts, marks: shapes, grid }, marks] = await Promise.all([fetch(`${at}fronts.json`).then((r) => r.json()), import(new URL(`${this.base}landmarks.js`, document.baseURI)).catch((e) => { console.warn('Landmarks did not load', e); return null; })]);

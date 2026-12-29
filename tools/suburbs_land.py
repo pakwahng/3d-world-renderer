@@ -12,6 +12,8 @@ from scipy import ndimage as nd
 STEP = 25
 OX, OY = 2000, -250
 PAVED = (-1500, -1250, 1000, 1250)          # drawn street by street already: left, bottom, right, top
+# corners of that box in Fitzroy, which the council's survey leaves out; the suburbs draw them
+GAPS = [(625, 825, 1000, 1250), (825, 800, 1000, 825)]
 CITY = 'cities/melbourne/'
 RAW = W + 'suburbs/'
 world = lambda lonlat: ll2m(np.asarray(lonlat)[:, :2]) - [OX, OY]
@@ -36,6 +38,21 @@ def water_shapes():
         for p in getattr(shapely.from_wkb(r['geometry']), 'geoms', [shapely.from_wkb(r['geometry'])]):
             if p.geom_type == 'Polygon': out.append(p)
     return out
+
+
+def level_gaps(T, half):
+    """The scan took hospital roofs for hills there. Stretch the ground smoothly from edge to edge instead."""
+    m = np.zeros(T.shape, bool)
+    for l, b, r, t in GAPS: m[(b + half) // STEP + 1:(t + half) // STEP, (l + half) // STEP + 1:(r + half) // STEP] = True
+    y, x = np.nonzero(m); box = np.s_[y.min() - 1:y.max() + 2, x.min() - 1:x.max() + 2]; m = m[box]; t = T[box].astype(float); t[m] = np.median(t[~m])
+    for _ in range(4000): t[m] = nd.convolve(t, [[0, .25, 0], [.25, 0, .25], [0, .25, 0]])[m]
+    T[box] = t
+
+
+def save_land(T, half):
+    # each height as the surprise after its three neighbours, high bytes apart from low ones: a third of the size
+    q = np.round(T * 20).astype('i4'); q = np.diff(np.diff(q, axis=1, prepend=0), axis=0, prepend=0).astype('<i2').tobytes()
+    out = gzip.compress(struct.pack('<II', len(T), STEP) + q[0::2] + q[1::2], 9, mtime=0); open(CITY + 'suburbs/land.bin', 'wb').write(out); print('land.bin KB', len(out) // 1000)
 
 
 def main():
@@ -83,6 +100,7 @@ def main():
     w = np.clip(nd.gaussian_filter((good & ~nd.binary_dilation(hold & ~paved, iterations=2)).astype(float), 1.5) * 2 - 1, 0, 1); w[paved] = 1
     ring = nd.distance_transform_edt(~paved); w = np.where(ring <= 1.5, np.maximum(w, 1), w)
     T = T * (1 - w) + C * w
+    level_gaps(T, half)
     # flat water, with the bank's level carried across for bridges to start from
     dry = np.ones((n, n), bool)
     for m in lakes: dry.flat[m] = False
@@ -92,9 +110,7 @@ def main():
     print('heights', T.min().round(1), T.max().round(1), 'grid', n)
     np.savez(RAW + 'land.npz', T=T.astype('f4'), banks=banks.astype('f4'), top=top.astype('f4'), half=half)
     os.makedirs(CITY + 'suburbs', exist_ok=True)
-    # each height as the surprise after its three neighbours, high bytes apart from low ones: a third of the size
-    q = np.round(T * 20).astype('i4'); q = np.diff(np.diff(q, axis=1, prepend=0), axis=0, prepend=0).astype('<i2').tobytes()
-    out = gzip.compress(struct.pack('<II', n, STEP) + q[0::2] + q[1::2], 9, mtime=0); open(CITY + 'suburbs/land.bin', 'wb').write(out); print('land.bin KB', len(out) // 1000)
+    save_land(T, half)
     v = np.clip((T + 2) * 4, 0, 255).astype('u1'); Image.fromarray(v[::-1]).save(RAW + 'land.png')
 
 

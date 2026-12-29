@@ -77,7 +77,7 @@ export class Suburbs {
       if (!this.regions.has(key)) this.regions.set(key, { key, a, b, cells: [], set: null, asked: false });
       c.region = this.regions.get(key); c.region.cells.push(c);
     }
-    const look = { hole: info.hole, walls: info.walls.map(hex), roofs: info.roofs.map(hex), paint: info.paint, lot: info.lot };
+    const look = { hole: info.hole, gaps: info.gaps || [], walls: info.walls.map(hex), roofs: info.roofs.map(hex), paint: info.paint, lot: info.lot };
     this.workers = Array.from({ length: small ? 1 : 2 }, () => {
       const w = new Worker(new URL('./suburbs-worker.js', import.meta.url));
       w.postMessage({ land: this.land, look });
@@ -249,8 +249,10 @@ export class Suburbs {
       cell.levels[level] = set; this.group.add(set); this.changed = true;
       this.settle(cell);
     })();
-    cell.asked[level] = job;
-    try { await job; } catch (e) { console.warn(e); setTimeout(() => { delete cell.asked[level]; }, 4000); } finally { this.running--; this.stale = true; }
+    // Everyone who asks for this square shares one promise. It never fails: a square that did not come is asked for again shortly.
+    return cell.asked[level] = job
+      .catch((e) => { console.warn(e); setTimeout(() => { delete cell.asked[level]; this.stale = true; }, 4000); })
+      .finally(() => { this.running--; this.stale = true; });
   }
 
   async outline(region) {
@@ -281,7 +283,7 @@ export class Suburbs {
 
   drop(cell, level) {
     const set = cell.levels[level];
-    if (!set) return;
+    if (!set || (level === 'near' && cell.held)) return;
     if (level === 'near' && cell.plots) { for (const p of cell.plots) this.bare(p); cell.plots = null; cell.worker.postMessage({ drop: [cell.i, cell.j] }); }
     set.traverse((m) => {
       if (!m.isMesh) return;
@@ -343,7 +345,11 @@ export class Suburbs {
   // Loads the streets around a spot, so that someone can be put down there.
   async ensure(x, z) {
     const near = [...this.cells.values()].filter((c) => x > c.i * 1000 - 60 && x < c.i * 1000 + 1060 && -z > c.j * 1000 - 60 && -z < c.j * 1000 + 1060);
+    // The camera is still somewhere else, so the squares that come first must not be let go while the others load.
+    for (const c of near) c.held = (c.held || 0) + 1;
     await Promise.all(near.map((c) => this.fetch(c, 'near')));
+    for (const c of near) c.held--;
+    this.stale = true;
   }
 
   // ---- what the car and the walker feel ----
