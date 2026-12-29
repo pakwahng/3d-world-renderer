@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Ground, loadRails } from './street.js';
 import { DrawnCity } from './drawn.js';
+import { Suburbs } from './suburbs.js';
 import { Fly, Drive, Walk } from './modes.js';
 
 const $ = (id) => document.getElementById(id);
@@ -37,7 +38,7 @@ async function start() {
   const scene = new THREE.Scene();
   const haze = new THREE.Color(0xbfd0db);
   scene.fog = new THREE.Fog(haze, 1200, 4600);
-  const camera = new THREE.PerspectiveCamera(55, 1, 1, 9000);
+  const camera = new THREE.PerspectiveCamera(55, 1, 1, 24000);
 
   const sky = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, depthTest: false, uniforms: { haze: { value: haze } },
@@ -54,23 +55,40 @@ async function start() {
   sky.renderOrder = -10;
   scene.add(sky);
   // Seen only past the edge of the city data.
-  const base0 = new THREE.Mesh(new THREE.CircleGeometry(14000, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x93a0a4 }));
+  const base0 = new THREE.Mesh(new THREE.CircleGeometry(24000, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x93a0a4 }));
   base0.position.y = -9;
+  if (city.suburbs) base0.material.color.set(0x9da08c);
   scene.add(base0);
   const sun = new THREE.DirectionalLight(0xfff3df, 2.6);
   sun.position.set(0.55, 1, -0.7);
   scene.add(sun, new THREE.HemisphereLight(0xcfe0ee, 0x6d6a60, 1.7));
 
+  let dirty = 3;
   const [index, ground, buildings] = await Promise.all([get('tiles.json'), Ground.load(base, city.ground), get('buildings.json')]);
   const memory = (key, value) => { try { return value === undefined ? localStorage.getItem(key) : localStorage.setItem(key, value); } catch { return null; } };
-  const tiles = new DrawnCity(renderer, scene, base, index, touch, ground);
+  const tiles = new DrawnCity(renderer, scene, base, index, touch, ground, city.suburbs);
   tiles.light(sun);
   // Shaded fronts still need some light from one side, or their detail goes flat.
   const fill = new THREE.DirectionalLight(0xbfd4ea, 0.75);
   fill.position.set(-0.75, 0.45, 0.6);
   scene.add(fill);
-  loadRails(base).then((m) => { scene.add(m); dirty = 3; }).catch((e) => console.warn('Tram tracks did not load', e));
+  loadRails(base).then((m) => { scene.add(m); tiles.rails = m; dirty = 3; }).catch((e) => console.warn('Tram tracks did not load', e));
   tiles.ready.catch((e) => { console.error(e); fail('The city did not load. Check your connection, then reload.'); });
+  let suburbs = null;
+  if (city.suburbs) {
+    try {
+      suburbs = ground.suburbs = await Suburbs.load(scene, base, tiles, touch);
+      suburbs.onroads = (cell, roads, decks) => {
+        const from = ground.roads.length;
+        if (cell.known) return;
+        cell.known = true;
+        const X = cell.i * 1000, Y = cell.j * 1000, kinds = suburbs.info.kinds, put = (name, k, line) => ground.roads.push([name, kinds[k], line]);
+        for (const [name, k, v] of roads) { const line = []; for (let n = 0; n < v.length; n += 2) line.push([X + v[n], Y + v[n + 1]]); put(name, k, line); }
+        for (const d of decks) if (d.name && d.k < 10) put(d.name, d.k, d.line.map((p) => [X + p[0], Y + p[2]]));
+        ground.learn(from);
+      };
+    } catch (e) { console.warn('The suburbs did not load', e); }
+  }
   // Keeps movement smooth by drawing fewer pixels, then less far-off detail, when frames run late.
   const pace = {
     scale: 1, late: 0, early: 0, average: 16, ceiling: 1, last: 0,
@@ -99,7 +117,6 @@ async function start() {
     resize();
     document.querySelectorAll('#detail button').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.q) === q)));
   }
-  let dirty = 3;
   function resize() {
     renderer.setSize(innerWidth, innerHeight, false);
     camera.aspect = innerWidth / innerHeight;
@@ -113,7 +130,8 @@ async function start() {
   // ---- modes ----
   const modes = { fly: new Fly(camera, canvas, ground), drive: new Drive(camera, scene, ground), walk: new Walk(camera, ground) };
   modes.walk.still = calm;
-  let mode = null, glide = null;
+  let mode = null, glide = null, landing = 0;
+  if (suburbs) modes.fly.reach = suburbs.reach;
   const HINTS = touch
     ? { fly: 'Drag to move, pinch to zoom, two fingers to tilt', drive: 'Use the stick to steer', walk: 'Stick to walk, drag to look' }
     : { fly: 'Drag to move, scroll to zoom, right-drag to tilt. Double-click a street to land.', drive: 'W A S D to drive, C to change view, R to reset', walk: 'W A S D to walk, drag to look around' };
@@ -126,6 +144,28 @@ async function start() {
   }
 
   function setMode(next, spot) {
+    const visit = ++landing;
+    if (next !== 'fly' && suburbs) {
+      // Out in the suburbs the streets have to be here before anyone can stand on them.
+      const s = spot || (mode && modes[mode].spot);
+      const k = Math.min(1, (suburbs.reach - 60) / Math.hypot(s.x, s.z)), at = { ...s, x: s.x * k, z: s.z * k };
+      if (s.heading === undefined) delete at.heading;
+      if (!ground.paved(at.x, at.z)) {
+        const c = suburbs.cellAt(at.x, at.z);
+        if (c && !c.solid) {
+          hint('Loading these streets');
+          suburbs.ensure(at.x, at.z).then(() => { if (visit === landing && c.solid) setMode(next, at); else if (visit === landing) hint('These streets did not load. Check your connection, then try again.'); });
+          if (!mode) setMode_('fly', flyView(city.start));
+          landing = visit;
+          return;
+        }
+        spot = at;
+      }
+    }
+    setMode_(next, spot);
+  }
+
+  function setMode_(next, spot) {
     const from = { p: camera.position.clone(), q: camera.quaternion.clone() };
     const last = mode && modes[mode].spot;
     if (mode) modes[mode].leave();
@@ -142,12 +182,16 @@ async function start() {
         const d = camera.getWorldDirection(new THREE.Vector3());
         s = { x: s.x, z: s.z, heading: Math.atan2(d.x, -d.z) };
       }
-      const [w, so, e, n] = ground.streets;
-      s.x = THREE.MathUtils.clamp(s.x, w + 40, e - 40);
-      s.z = THREE.MathUtils.clamp(s.z, -n + 40, -so - 40);
+      if (!suburbs) {
+        const [w, so, e, n] = ground.streets;
+        s.x = THREE.MathUtils.clamp(s.x, w + 40, e - 40);
+        s.z = THREE.MathUtils.clamp(s.z, -n + 40, -so - 40);
+      }
       modes[next].enter(s);
     }
-    glide = mode && !calm ? { ...from, t: 0 } : null;
+    // a long hop would fly low through everything in between, so it cuts instead
+    modes[next].update(0, input());
+    glide = mode && !calm && from.p.distanceTo(camera.position) < 1500 ? { ...from, t: 0 } : null;
     mode = next;
     tiles.low = mode !== 'fly';
     document.body.dataset.mode = mode;
@@ -210,7 +254,7 @@ async function start() {
     ray.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2), camera);
     // March to the ground so a click between towers lands on the street behind it.
     const { origin: o, direction: d } = ray.ray;
-    for (let t = 1; t < 5000; t += 2) {
+    for (let t = 1; t < 12000; t += 2) {
       const x = o.x + d.x * t, z = o.z + d.z * t;
       if (ground.walkable(x, z, 20) && o.y + d.y * t < ground.heightAt(x, z) + 0.5) { setMode('walk', { x, z }); return; }
     }
@@ -262,6 +306,9 @@ async function start() {
     const at = ground.where(s.x, s.z);
     let top = at ? at.street : city.name, under = '';
     if (at && at.cross) under = at.at ? `at ${at.cross}` : `near ${at.cross}`;
+    const hood = suburbs && !ground.paved(s.x, s.z) && suburbs.hood(s.x, s.z);
+    if (hood && at) under = under ? `${under}, ${hood}` : hood;
+    else if (hood) { top = hood; under = hood === city.name ? city.region : city.name; }
     else if (!at) under = city.region;
     const key = top + under;
     if (key === shown && !force) return;
@@ -279,7 +326,18 @@ async function start() {
   function label() {
     const placed = [];
     if (names && mode === 'fly' && !glide) {
-      const W = innerWidth, H = innerHeight;
+      const W = innerWidth, H = innerHeight, high = camera.position.y - ground.heightAt(camera.position.x, camera.position.z);
+      for (const [name, x, y] of suburbs && high > 260 ? suburbs.info.hoods : []) {
+        if (placed.length === tags.length - 3) break;
+        v.set(x, suburbs.level(x, -y) + 30, -y);
+        const d = v.distanceTo(camera.position);
+        if (d < 700 || d > 3500 + high * 3 || ground.paved(x, -y)) continue;
+        v.project(camera);
+        if (v.z > 1 || Math.abs(v.x) > 0.95 || Math.abs(v.y) > 0.92) continue;
+        const px = (v.x + 1) * W / 2, py = (1 - v.y) * H / 2 - 38, w = name.length * 9.5 + 16;
+        if ((py < 66 && px < 240) || placed.some((q) => Math.abs(q.px - px) < (q.w + w) / 2 + 6 && Math.abs(q.py - py) < 30)) continue;
+        placed.push({ name, px, py, w, hood: true });
+      }
       for (const [name, x, y, top, tall] of buildings) {
         if (placed.length === tags.length) break;
         v.set(x, top, -y);
@@ -298,6 +356,7 @@ async function start() {
       el.hidden = !p;
       if (!p) return;
       if (el.textContent !== p.name) el.textContent = p.name;
+      el.classList.toggle('hood', !!p.hood);
       el.style.transform = `translate(${p.px.toFixed(1)}px, ${p.py.toFixed(1)}px) translateX(-50%)`;
     });
   }
@@ -326,7 +385,7 @@ async function start() {
     camera.near = THREE.MathUtils.clamp(above * 0.04, 0.25, 12);
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
-    const far = tiles.radius;
+    const far = tiles.radius + (suburbs ? Math.min(Math.max(above, 0) * 5, 4500) : 0);
     scene.fog.near = far * 0.28 + above * 0.5;
     scene.fog.far = far * 0.9 + above * 0.4;
   }
@@ -335,6 +394,10 @@ async function start() {
     then = now;
     step(dt);
     tiles.update(camera);
+    if (suburbs) {
+      suburbs.update(camera);
+      if (suburbs.changed) { suburbs.changed = false; tiles.shadowAt = null; tiles.changed = true; }
+    }
     if (!ready) {
       const k = Math.min(1, tiles.loadedRoots / need);
       $('loading-bar').style.transform = `scaleX(${k})`;
@@ -343,7 +406,7 @@ async function start() {
     }
     if (++ticks % 12 === 0) {
       roll();
-      if (mode !== 'fly' && ticks % 60 === 0 && !ground.walkable(modes[mode].spot.x, modes[mode].spot.z, 25)) hint(`Street level ends here. Turn around, or fly to see the rest of ${city.name}.`);
+      if (mode !== 'fly' && ticks % 60 === 0 && !ground.walkable(modes[mode].spot.x, modes[mode].spot.z, 25)) hint(`Street level ends here. Turn around, or fly to see more of ${city.name}.`);
     }
     if (mode === 'drive') $('kmh').textContent = Math.round(Math.abs(modes.drive.speed) * 3.6);
     // Nothing moved and nothing arrived: leave the last picture up and save the battery.
@@ -357,7 +420,7 @@ async function start() {
   }
   renderer.setAnimationLoop(frame);
   canvas.addEventListener('webglcontextlost', () => { renderer.setAnimationLoop(null); fail('The graphics card ran out of memory. Reload, then choose lower detail under About.'); });
-  window.city3d = { pace, renderer, scene, camera, tiles, modes, ground, setMode, step, get mode() { return mode; }, frame };
+  window.city3d = { suburbs, pace, renderer, scene, camera, tiles, modes, ground, setMode, step, get mode() { return mode; }, frame };
 }
 
 start().catch((error) => { console.error(error); fail('The city did not load. Check your connection, then reload.'); });

@@ -1,0 +1,307 @@
+// Everything outside the drawn city, in 1 km squares. Each square shows street blocks from afar, plain boxes closer,
+// and houses, roads and trees up close, and lets go of each level again as you move away.
+import * as THREE from 'three';
+import { unzip } from './street.js';
+import { lit, inject, WALLS, NOISE } from './drawn.js';
+
+const hex = (h) => [1, 3, 5].map((k) => parseInt(h.slice(k, k + 2), 16));
+const S = 25;
+
+const LAND = (paint, lot) => {
+  const pick = [...paint, lot].map((c, k) => `${k ? 'else ' : ''}if (k == ${k}) c = vec3(${c.map((v) => (v / 255).toFixed(3))});`).join(' ');
+  return inject(lit({
+    vertex: 'attribute float kind;', vars: 'varying float vKind;', carry: 'vKind = kind;', turn: 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);',
+    settings: { side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 },
+    body: /* glsl */`
+      vec2 p = vWorld.xz; int k = int(vKind + 0.5); vec3 c = vec3(0.5); float away = distance(cameraPosition, vWorld), broad = noise(p * 0.12) - 0.5;
+      ${pick}
+      if (k == 10 || k == 11) c = mix(c, vec3(${paint[9].map((v) => (v / 255).toFixed(3))}), smoothstep(90.0, 260.0, away));
+      else if (k == 1 || k == 2 || k == 3 || k == 7) c *= 1.0 + broad * 0.08 + (noise(p * 1.7) - 0.5) * 0.10 * smoothstep(120.0, 20.0, away);
+      else if (k == 8 || k == 5) { vec2 s = slabs(p, vec2(1.8, 1.8), 0.01); c += broad * 0.02 - s.x * 0.06; }
+      else c *= 1.0 + broad * 0.05;
+      diffuseColor.rgb = c * c;
+      if (k == 0) { vec3 eye = normalize(vWorld - cameraPosition); float calm = smoothstep(300.0, 30.0, away);
+        vec3 n = normalize(vec3((noise(p * 0.35) - 0.5) * 0.10 * calm, 1.0, (noise(p * 0.35 + 17.0) - 0.5) * 0.10 * calm));
+        vec3 back = reflect(eye, n); back.y = max(back.y, 0.3); mirror = skyline(back); shine = 0.10 + 0.65 * pow(1.0 - abs(eye.y), 3.0); }`,
+  }), NOISE).material;
+};
+
+// The painted picture of the ground, with a sheen where it is water blue.
+const PICTURE = (map) => lit({
+  body: /* glsl */`
+    vec3 eye = normalize(vWorld - cameraPosition); float wet = smoothstep(0.045, 0.075, diffuseColor.b - diffuseColor.r);
+    mirror = skyline(vec3(eye.x, max(-eye.y, 0.3), eye.z)); shine = wet * (0.10 + 0.65 * pow(1.0 - abs(eye.y), 3.0));`,
+  settings: { map },
+}).material;
+
+const BOXES = () => lit({
+  vertex: 'attribute vec4 spot; attribute vec3 size; attribute vec3 wall; attribute vec3 roof;', vars: 'varying vec3 vWall; varying vec3 vRoof;', carry: 'vWall = wall; vRoof = roof;',
+  turn: 'vec2 way = vec2(cos(size.z), sin(size.z)); vec3 objectNormal = vec3(normal.x * way.x + normal.z * way.y, normal.y, -normal.x * way.y + normal.z * way.x);',
+  place: 'vec2 way2 = vec2(cos(size.z), sin(size.z)), at = position.xz * size.xy * 2.0; vec3 transformed = vec3(spot.x + at.x * way2.x + at.y * way2.y, spot.z + (position.y > 0.0 ? spot.w : -1.5), -spot.y - at.x * way2.y + at.y * way2.x);',
+  body: 'vec3 c = vFace.y > 0.5 ? vRoof : vWall * 0.88; diffuseColor.rgb = c * c;',
+});
+
+export class Suburbs {
+  static async load(scene, base, tiles, small) {
+    const at = `${base}suburbs/`, [res, buf] = await Promise.all([fetch(`${at}index.json`), unzip(`${at}land.bin`)]);
+    if (!res.ok) throw new Error(`suburbs/index.json returned ${res.status}`);
+    return new Suburbs(scene, at, await res.json(), buf, tiles, small);
+  }
+
+  constructor(scene, base, info, buf, tiles, small) {
+    Object.assign(this, { base, info, tiles, small, reach: info.reach, jobs: new Map(), next: 0, running: 0, pictures: new Map(), roads: new Map(), changed: false });
+    const n = new DataView(buf).getUint32(0, true), q = new Int16Array(buf, 8, n * n), z = new Float32Array(n * n);
+    for (let r = 0; r < n; r++) for (let c = 0, h = 0; c < n; c++) { h += q[r * n + c]; z[r * n + c] = h / 20; }
+    this.land = { n, half: info.half, z };
+    this.group = new THREE.Group();
+    scene.add(this.group);
+    this.cells = new Map(info.cells.map(([i, j]) => [`${i}_${j}`, { i, j, key: `${i}_${j}`, levels: {}, asked: {} }]));
+    const look = { hole: info.hole, walls: info.walls.map(hex), roofs: info.roofs.map(hex), paint: info.paint, lot: info.lot };
+    this.workers = Array.from({ length: small ? 1 : 2 }, () => {
+      const w = new Worker(new URL('./suburbs-worker.js', import.meta.url));
+      w.postMessage({ land: this.land, look });
+      w.onmessage = ({ data }) => { const job = this.jobs.get(data.id); this.jobs.delete(data.id); if (data.error) job.fail(new Error(data.error)); else job.done(data.out); };
+      w.onerror = () => { for (const [k, job] of this.jobs) if (job.w === w) { this.jobs.delete(k); job.fail(new Error('The suburbs worker stopped')); } };
+      return w;
+    });
+    const walls = WALLS(), box = BOXES();
+    this.ink = {
+      land: LAND(info.paint, info.lot), walls: walls.material, wallShade: walls.depth, box: box.material, boxShade: box.depth,
+      lot: inject(lit({ body: `float broad = noise(vWorld.xz * 0.05) - 0.5; vec3 c = vec3(${info.lot.map((v) => (v / 255).toFixed(3))}) * (1.0 + broad * 0.10 + (noise(vWorld.xz * 0.7) - 0.5) * 0.06); diffuseColor.rgb = c * c;` }), NOISE).material,
+      flat: new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide }),
+      leaf: new THREE.MeshLambertMaterial({ flatShading: true }), bark: new THREE.MeshLambertMaterial({ color: 0x75675a }),
+    };
+    this.wall = new THREE.BufferGeometry();
+    this.wall.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], 3)); this.wall.setIndex([0, 1, 2, 0, 2, 3]);
+    this.box = new THREE.BoxGeometry(1, 1, 1);
+    this.box.setIndex([...this.box.index.array].filter((_, k) => k < 18 || k > 23));                    // no underside
+    this.crown = [new THREE.IcosahedronGeometry(1, 1), new THREE.IcosahedronGeometry(1.04, 0)];
+    this.stem = new THREE.CylinderGeometry(0.8, 1.2, 1, 5, 1, true).translate(0, 0.5, 0);
+  }
+
+  ask(level, url, cell) {
+    return new Promise((done, fail) => {
+      const id = this.next++, w = this.workers[id % this.workers.length];
+      this.jobs.set(id, { done, fail, w });
+      w.postMessage({ id, level, url: new URL(url, document.baseURI).href, cell });
+    });
+  }
+
+  picture(url) {
+    return new THREE.TextureLoader().loadAsync(url).then((map) => { map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8; return map; });
+  }
+
+  // ---- turning worker results into meshes ----
+  mesh(set, geometry, material, { casts = false, takes = true, order = 0, sphere } = {}) {
+    const m = new THREE.Mesh(geometry, material);
+    if (sphere) geometry.boundingSphere = sphere; else geometry.computeBoundingSphere();
+    m.castShadow = casts; m.receiveShadow = takes; m.renderOrder = order; set.add(m);
+    return m;
+  }
+
+  shape(arrays, index) {
+    const g = new THREE.BufferGeometry();
+    for (const [k, [a, size, norm]] of Object.entries(arrays)) g.setAttribute(k, new THREE.BufferAttribute(a, size, !!norm));
+    if (index) g.setIndex(new THREE.BufferAttribute(index, 1));
+    return g;
+  }
+
+  tones(bytes) { return bytes.map((c) => Math.round((c / 255) ** 2 * 255)); }                          // as the shaders do it
+
+  start(cell) { const set = new THREE.Group(); set.position.set(cell.i * 1000, 0, -cell.j * 1000); set.visible = false; return set; }
+
+  floor(set, t, material) { this.mesh(set, this.shape({ position: [t.pos, 3], normal: [t.nor, 3], uv: [t.uv, 2] }, t.index), material, { order: -2 }); }
+
+  around(cell) { const c = this.land, z = c.z[Math.round((cell.j * 1000 + 500 + c.half) / S) * c.n + Math.round((cell.i * 1000 + 500 + c.half) / S)]; return new THREE.Sphere(new THREE.Vector3(500, z + 60, -500), 800); }
+
+  wood(set, cell, t, near) {
+    if (!t) return;
+    const n = t.tone.length / 3, make = (g, m, matrix, casts) => { const mesh = new THREE.InstancedMesh(g, m, 0); mesh.instanceMatrix = new THREE.InstancedBufferAttribute(matrix, 16); mesh.count = n; mesh.boundingSphere = this.around(cell); mesh.castShadow = casts; mesh.receiveShadow = near; set.add(mesh); return mesh; };
+    make(this.crown[near ? 0 : 1], this.ink.leaf, t.crown, near).instanceColor = new THREE.InstancedBufferAttribute(t.tone, 3);
+    if (near) make(this.stem, this.ink.bark, t.stem, true);
+  }
+
+  near(cell, d) {
+    const set = this.start(cell), ink = this.ink;
+    this.floor(set, d.terrain, ink.lot);
+    this.mesh(set, this.shape({ position: [d.ground.pos, 3], kind: [d.ground.kind, 1] }, d.ground.index), ink.land, { order: -1 });
+    if (d.houses) {
+      const h = d.houses, g = new THREE.InstancedBufferGeometry();
+      g.index = this.wall.index; g.setAttribute('position', this.wall.attributes.position);
+      for (const [k, size, norm] of [['ends', 4], ['span', 3], ['paint', 4, true], ['tint', 4, true], ['about', 2]]) g.setAttribute(k, new THREE.InstancedBufferAttribute(h[k], size, !!norm));
+      g.instanceCount = h.ends.length / 4;
+      this.mesh(set, g, ink.walls, { casts: true, sphere: this.around(cell) }).customDepthMaterial = ink.wallShade;
+      this.mesh(set, this.shape({ position: [h.roof, 3], color: [this.tones(h.tiles), 3, true] }), ink.flat, { casts: true });
+    }
+    if (d.bridges) this.mesh(set, this.shape({ position: [d.bridges.pos, 3], color: [this.tones(d.bridges.col), 3, true] }), ink.flat, { casts: true });
+    this.wood(set, cell, d.trees, true);
+    cell.solid = d.solid;
+    cell.decks = this.decks(cell, d.bridges);
+    this.onroads?.(cell, d.roads, d.bridges ? d.bridges.list : []);
+    return set;
+  }
+
+  mid(cell, d, map) {
+    const set = this.start(cell);
+    this.floor(set, d.terrain, PICTURE(map));
+    if (d.boxes) {
+      const b = d.boxes, g = new THREE.InstancedBufferGeometry();
+      g.index = this.box.index; g.setAttribute('position', this.box.attributes.position); g.setAttribute('normal', this.box.attributes.normal);
+      for (const [k, size, norm] of [['spot', 4], ['size', 3], ['wall', 3, true], ['roof', 3, true]]) g.setAttribute(k, new THREE.InstancedBufferAttribute(b[k], size, !!norm));
+      g.instanceCount = b.spot.length / 4;
+      this.mesh(set, g, this.ink.box, { casts: true, sphere: this.around(cell) }).customDepthMaterial = this.ink.boxShade;
+    }
+    this.wood(set, cell, d.trees, false);
+    return set;
+  }
+
+  far(cell, d, map) {
+    const set = this.start(cell), uv = d.terrain.uv;
+    for (let k = 0; k < uv.length; k += 2) { uv[k] = (uv[k] + ((cell.i % 4) + 4) % 4) / 4; uv[k + 1] = (uv[k + 1] + ((cell.j % 4) + 4) % 4) / 4; }
+    this.floor(set, d.terrain, map.ink ||= PICTURE(map));
+    if (d.blocks) this.mesh(set, this.shape({ position: [d.blocks.pos, 3], color: [this.tones(d.blocks.col), 3, true] }), this.ink.flat);
+    return set;
+  }
+
+  // ---- loading and letting go ----
+  async fetch(cell, level) {
+    if (cell.asked[level]) return cell.asked[level];
+    const url = `${this.base}${level}/${cell.key}`;
+    this.running++;
+    const job = (async () => {
+      const [d, map] = await Promise.all([this.ask(level, `${url}.bin`, [cell.i, cell.j]), level === 'mid' ? this.picture(`${url}.webp`) : null]);
+      const set = this[level](cell, d, map);
+      cell.levels[level] = set; this.group.add(set); this.changed = true;
+      if (cell.want !== undefined) this.settle(cell);
+    })();
+    cell.asked[level] = job;
+    try { await job; } catch (e) { console.warn(e); setTimeout(() => { delete cell.asked[level]; }, 4000); } finally { this.running--; this.stale = true; }
+  }
+
+  async outline(key) {
+    // far-off shapes come 4 km at a time
+    if (this.pictures.has(key)) return;
+    this.pictures.set(key, 1);
+    const own = [...this.cells.values()].filter((c) => `${Math.floor(c.i / 4)}_${Math.floor(c.j / 4)}` === key);
+    this.running++;
+    try {
+      const [list, map] = await Promise.all([this.ask('far', `${this.base}far/${key}.bin`, own.map((c) => [c.i, c.j])), this.picture(`${this.base}far/${key}.webp`)]);
+      list.forEach((d, k) => { const c = own[k], set = this.far(c, d, map); c.levels.far = set; this.group.add(set); if (c.want !== undefined) this.settle(c); });
+      this.changed = true;
+    } catch (e) { console.warn(e); setTimeout(() => this.pictures.delete(key), 4000); } finally { this.running--; }
+  }
+
+  drop(cell, level) {
+    const set = cell.levels[level];
+    if (!set) return;
+    set.traverse((m) => {
+      if (!m.isMesh) return;
+      if (m.isInstancedMesh) m.dispose();
+      else { if (m.geometry.isInstancedBufferGeometry) { m.geometry.index = null; m.geometry.deleteAttribute('position'); if (m.geometry.attributes.normal) m.geometry.deleteAttribute('normal'); } m.geometry.dispose(); }
+      if (m.material.map && level === 'mid') { m.material.map.dispose(); m.material.dispose(); }
+    });
+    this.group.remove(set);
+    delete cell.levels[level]; delete cell.asked[level];
+    if (level === 'near') { cell.solid = cell.decks = null; }
+  }
+
+  settle(cell) {
+    const order = [['near', 'mid', 'far'], ['mid', 'far'], ['far']][cell.want], best = order.find((l) => cell.levels[l]) || Object.keys(cell.levels)[0];
+    for (const l in cell.levels) if (cell.levels[l].visible !== (l === best)) { cell.levels[l].visible = l === best; this.changed = true; this.stale = true; }
+  }
+
+  rings() { const k = this.tiles.ease * Math.min(this.tiles.quality, 1.4); return [(this.small ? 420 : 620) * k, (this.small ? 1700 : 2600) * k]; }
+
+  away(cell, p) {
+    const x = Math.max(cell.i * 1000 - p.x, 0, p.x - cell.i * 1000 - 1000), y = Math.max(cell.j * 1000 + p.z, 0, -p.z - cell.j * 1000 - 1000);
+    return Math.hypot(x, y, Math.max(p.y - this.level(p.x, p.z) - 60, 0));
+  }
+
+  update(camera) {
+    const p = camera.position, [near, mid] = this.rings();
+    if (!this.at || this.at.distanceTo(p) > 25 || this.ring !== near || this.stale) {
+      this.at = (this.at || new THREE.Vector3()).copy(p); this.ring = near; this.stale = false;
+      const queue = [];
+      for (const c of this.cells.values()) {
+        const d = c.d = this.away(c, p);
+        c.want = d < near ? 0 : d < mid ? 1 : 2;
+        // a wider ring for letting go than for loading, so hovering on a line does not load the same square twice
+        if (d > near * 1.5 + 60) this.drop(c, 'near');
+        if (d > mid * 1.35 + 60) this.drop(c, 'mid');
+        if (c.want === 0 && !c.asked.near) queue.push([d, c, 'near']);
+        if (c.want === 1 && !c.asked.mid) queue.push([d + 300, c, 'mid']);
+        this.settle(c);
+        const key = `${Math.floor(c.i / 4)}_${Math.floor(c.j / 4)}`;
+        if (!this.pictures.has(key)) this.outline(key);
+      }
+      this.queue = queue.sort((a, b) => a[0] - b[0]);
+    }
+    while (this.queue.length && this.running < (this.small ? 3 : 6)) { const [, c, level] = this.queue.shift(); if (!c.asked[level]) this.fetch(c, level); }
+    this.busy = this.running > 0 || this.queue.length > 0;
+  }
+
+  // Loads the streets around a spot, so that someone can be put down there.
+  async ensure(x, z) {
+    const near = [...this.cells.values()].filter((c) => x > c.i * 1000 - 60 && x < c.i * 1000 + 1060 && -z > c.j * 1000 - 60 && -z < c.j * 1000 + 1060);
+    await Promise.all(near.map((c) => this.fetch(c, 'near')));
+  }
+
+  // ---- what the car and the walker feel ----
+  cellAt(x, z) { return this.cells.get(`${Math.floor(x / 1000)}_${Math.floor(-z / 1000)}`); }
+
+  decks(cell, made) {
+    if (!made) return null;
+    const grid = new Map(), X = cell.i * 1000, Y = cell.j * 1000;
+    for (const { w, line } of made.list) for (let k = 0; k + 1 < line.length; k++) {
+      const [ax, az, ay] = line[k], [bx, bz, by] = line[k + 1], piece = [ax + X, ay + Y, az, bx + X, by + Y, bz, w];
+      for (let i = Math.floor((Math.min(ax, bx) + X - w) / 20); i <= Math.floor((Math.max(ax, bx) + X + w) / 20); i++) for (let j = Math.floor((Math.min(ay, by) + Y - w) / 20); j <= Math.floor((Math.max(ay, by) + Y + w) / 20); j++) { const key = i * 8192 + j; if (!grid.has(key)) grid.set(key, []); grid.get(key).push(piece); }
+    }
+    return grid;
+  }
+
+  // The highest bridge at a spot that is no more than a step above y.
+  deck(x, z, y) {
+    if (y === undefined) return null;
+    const Y = -z, key = Math.floor(x / 20) * 8192 + Math.floor(Y / 20);
+    let best = null;
+    const ci = Math.floor(x / 1000), cj = Math.floor(Y / 1000);
+    for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) {
+      const list = this.cells.get(`${i}_${j}`)?.decks?.get(key);
+      if (!list) continue;
+      for (const [ax, ay, az, bx, by, bz, w] of list) {
+        const dx = bx - ax, dy = by - ay, t = Math.min(1, Math.max(0, ((x - ax) * dx + (Y - ay) * dy) / (dx * dx + dy * dy || 1))), h = az + (bz - az) * t;
+        if (Math.hypot(ax + dx * t - x, ay + dy * t - Y) < w && h < y + 1.3 && (best === null || h > best)) best = h;
+      }
+    }
+    return best;
+  }
+
+  level(x, z) {
+    const { n, half, z: h } = this.land, fx = Math.min(Math.max((x + half) / S, 0), n - 1.001), fy = Math.min(Math.max((half - z) / S, 0), n - 1.001), c = Math.floor(fx), r = Math.floor(fy), u = fx - c, v = fy - r, i = r * n + c;
+    return u + v < 1 ? h[i] + (h[i + 1] - h[i]) * u + (h[i + n] - h[i]) * v : h[i + n + 1] + (h[i + n] - h[i + n + 1]) * (1 - u) + (h[i + 1] - h[i + n + 1]) * (1 - v);
+  }
+
+  heightAt(x, z, y) { const g = this.level(x, z), d = this.deck(x, z, y); return d !== null && d > g - 0.5 ? d : g; }
+
+  blocked(x, z, y) {
+    const c = this.cellAt(x, z);
+    if (!c || !c.solid || !this.within(x, z)) return true;
+    if (this.deck(x, z, y) !== null) return false;
+    if (y !== undefined && y - this.level(x, z) > 2.5) return true;                                     // the edge of a bridge
+    const a = Math.floor(x - c.i * 1000), b = Math.floor(-z - c.j * 1000);
+    return (c.solid[b * 125 + (a >> 3)] >> (a & 7) & 1) === 1;
+  }
+
+  within(x, z, margin = 0) { const c = this.cellAt(x, z); return !!c && Math.hypot(x, z) < this.reach + 200 - margin; }
+
+  // The suburb a spot is in.
+  hood(x, z) {
+    const y = -z;
+    for (const [name, , , s] of this.info.hoods) {
+      let inside = false;
+      for (let a = 0, b = s.length - 2; a < s.length; b = a, a += 2) if ((s[a + 1] > y) !== (s[b + 1] > y) && x < (s[b] - s[a]) * (y - s[a + 1]) / (s[b + 1] - s[a + 1]) + s[a]) inside = !inside;
+      if (inside) return name;
+    }
+    return null;
+  }
+}
