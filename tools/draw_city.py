@@ -8,20 +8,20 @@ O=W+'data/drawn/';os.makedirs(O,exist_ok=True);OX,OY=2000,-250
 ANG=np.radians(21.4);CU,SU=np.cos(ANG),np.sin(ANG)
 uv=lambda p:np.c_[(p[:,0]-OX)*CU+(p[:,1]-OY)*SU,-(p[:,0]-OX)*SU+(p[:,1]-OY)*CU]
 xy=lambda u,v:(u*CU-v*SU,u*SU+v*CU)
-AT=dict(FL=-269.9,FN=-159.3,CO=-47.7,SW=-4.7,EL=-241.8,LC=72.6,BO=188.7,RU=230.4,EX=460.2,SG=693.0,SP=-1163.5,KI=-933.2,WI=-698.8,QU=-467.7,LB=304.7,LO=416.0,LL=536.3,LT=652.5,AB=780.0,FR=905.7)
+AT=dict(FL=-269.9,FN=-159.3,CO=-47.7,SW=-4.7,EL=-241.8,LC=72.6,BO=188.7,RU=230.4,EX=460.2,SG=693.0,SP=-1163.5,KI=-933.2,WI=-698.8,QU=-467.7,LB=304.7,LO=416.0,LL=536.3,LT=652.5,AB=780.0,FR=905.7,TH=1038.0)
 # drawn by hand in landmarks.js, so left out of the plain buildings
 LANDMARK={'9362':'cathedral','4817':'station',**{k:'square' for k in('6667','5928','5929','6359','6815','2338')}}
 # single parts drawn by hand: the GPO clock tower, St Michael's bell tower, the Women's Centre towers,
-# the State Library's front block and dome, RMIT Building 1's tower, Southern Cross Station's roof and Parliament House's base (structure, top height)
+# Queen Victoria Market's sheds, halls and small shops, the State Library's front block and dome, RMIT Building 1's tower, Southern Cross Station's roof and Parliament House's base (structure, top height)
 TOWER={('3516',62.8),('8450',59.5),('7900',45.5),('7900',42.5),('7900',44.5),('5833',53.5),('5833',67.5),('1438',52.0),('805193',49.5),('805193',64.0)}
-WHOLE={('5833',39.5),('812676',34.9),('812676',22.3),('812895',41.0),('811750',70.6)}
+WHOLE={('5833',39.5),('812676',34.9),('812676',22.3),('812895',41.0),('811750',70.6),('811022',36.5),('812654',34.0),('812654',33.0),('813526',31.0),('814028',32.5)}
 # roofs that lean out over the street, and the height their edge starts from
 HANG={('5653',52.7):48,('5653',48.6):48}
 def write(name,b): open(O+name,'wb').write(gzip.compress(b,9));print(name,os.path.getsize(O+name))
 def main():
     g=np.load(W+'ground.npz');G=g['G'];col=np.load(W+'colours.npz');R=parts();n=len(R)
     gh=lambda x,y:G[np.clip((np.asarray(y)-Y0).astype(int),0,NY-1),np.clip((np.asarray(x)-X0).astype(int),0,NX-1)]
-    sid=[r[3] for r in R];mid=np.array([r[0][0].mean(0) for r in R]);mu=uv(mid);near=(np.abs(mu[:,0]+285)<1210)&(np.abs(mu[:,1]-255)<735);core={sid[i] for i in np.nonzero(near)[0]};own={i:k[-4:] if -540<mu[i,0]<340 else k for i,k in enumerate(sid) if k in core}
+    sid=[r[3] for r in R];mid=np.array([r[0][0].mean(0) for r in R]);mu=uv(mid);near=(np.abs(mu[:,0]+285)<1210)&(np.abs(mu[:,1]-425)<905);core={sid[i] for i in np.nonzero(near)[0]};own={i:k[-4:] if -540<mu[i,0]<340 and mu[i,1]<990 else k for i,k in enumerate(sid) if k in core}
     skip={i for i in range(n) if sid[i] in GONE or own.get(i) in LANDMARK or R[i][4]!='Structure' or (own.get(i),round(float(R[i][2] or 0),1)) in TOWER and R[i][1]>=27 or (own.get(i),round(float(R[i][2] or 0),1)) in WHOLE}
     # height of the tallest thing on every half metre
     im=Image.new('I',(NX*2,NY*2),0);d=ImageDraw.Draw(im)
@@ -79,17 +79,13 @@ def main():
     Q[:,[0,2]]-=OX;Q[:,[1,3]]-=OY;RV[:,0]-=OX;RV[:,1]-=OY
     # ---- street fronts ----
     P=[(uv(r[0][0]),r[2]) for i,r in enumerate(R) if i in own and r[4]=='Structure' and sid[i] not in GONE];out=[]
+    # every wall as (along, across, along, across, height), for streets running each way
+    E=[np.array([(a[x],a[1-x],b_[x],b_[1-x],t or 0) for q,t in P for a,b_ in zip(q[:-1],q[1:])]) for x in(0,1)]
     for f in melbourne_fronts.A:
-        s,sd=f['side'].split('_');ax=0 if sd in 'NS' else 1;dr=1 if sd in 'NE' else -1;at=AT[s];zs=[z for _,z0,z1,_ in f['courses'] for z in (z0,z1) if z is not None]
+        s,sd=f['side'].split('_');ax=0 if sd in 'NS' else 1;dr=1 if sd in 'NE' else -1;at=AT.get(s,0);zs=[z for _,z0,z1,_ in f['courses'] for z in (z0,z1) if z is not None]
         zref=(min(zs)+max(zs))/2 if f.get('setback') else max(12,min(max(zs)-4,min(zs)+5));off=[]
         for u in np.linspace(f['a'],f['b'],9)[1:-1]:
-            best=99
-            for q,t in P:
-                if t<zref-(2 if f.get('setback') else 0): continue
-                for a,b_ in zip(q[:-1],q[1:]):
-                    if (a[ax]-u)*(b_[ax]-u)>=0: continue
-                    k=a[1-ax]+(b_[1-ax]-a[1-ax])*(u-a[ax])/(b_[ax]-a[ax]);k=(k-at)*dr
-                    if 2<k<45: best=min(best,k)
+            e=E[ax];e=e[(e[:,4]>=zref-(2 if f.get('setback') else 0))&((e[:,0]-u)*(e[:,2]-u)<0)];k=(e[:,1]+(e[:,3]-e[:,1])*(u-e[:,0])/(e[:,2]-e[:,0])-at)*dr;k=k[(k>2)&(k<45)];best=k.min() if len(k) else 99
             if best<99: off.append(best)
         if not off and 'line' not in f: print('no wall for',f['side'],f['a'],f['b']);continue
         v=at+dr*float(np.median(off)) if off else 0;va,vb=f.get('line',(v,v));flip=(ax==0 and dr<0) or (ax==1 and dr>0)

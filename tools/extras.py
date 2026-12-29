@@ -39,10 +39,10 @@ for x,y in np.load(W+'trees.npz')['T'][:,:2]:
     if S[r,c] not in(1,2,3): bl[r,c]=True  # trunks, but never on the carriageway
 # work sheds that are no longer there, and their edges
 from drawn_colours import parts
-from gone import GONE
+from gone import GONE,OPEN
 M=[Image.new('1',(NX,NY)) for _ in 'ab']
 for r in parts():
-    if r[4]=='Structure': ImageDraw.Draw(M[r[3] in GONE]).polygon([tuple(p) for p in r[0][0]-[X0,Y0]],fill=1)
+    if r[4]=='Structure': ImageDraw.Draw(M[r[3] in GONE|OPEN]).polygon([tuple(p) for p in r[0][0]-[X0,Y0]],fill=1)
 bl&=~(nd.binary_dilation(np.array(M[1]),iterations=3)&~np.array(M[0]))
 bl=bl[y0-Y0:y0-Y0+h,x0-X0:x0-X0+w]
 open(O+'walls.bin','wb').write(gzip.compress(np.packbits(bl,axis=1,bitorder='little').tobytes(),9))

@@ -8,7 +8,8 @@ A=np.radians(21.4);CU,SU=np.cos(A),np.sin(A)
 SPOTS=[((500,684,-26,122),[(515,594,-26,122),(502,680,-14,66)],False), # Little Collins Street beside the Melbourne Club's garden
        ((-1140,-1030,470,560),[(-1104,-1063,470,560)],False), # Little Lonsdale Street near Spencer Street
        ((16,84,-168,-151),[(28,72,-168,-151)],True),      # Flinders Lane east of Swanston Street
-       ((-152,-90,529,545),[(-138,-103,529,545)],True)] # Little Lonsdale Street behind the State Library
+       ((-152,-90,529,545),[(-138,-103,529,545)],True),  # Little Lonsdale Street behind the State Library
+       ((24,80,880,940),[(28,76,894.5,922)],False)] # Franklin Street beside the City Baths, under the old work shed
 def fill(G,S,box,bad,street):
     u0,u1,v0,v1=box;q=np.array([(u*CU-v*SU,u*SU+v*CU) for u in(u0,u1) for v in(v0,v1)])+[2000-X0,-250-Y0]
     c0,r0=np.floor(q.min(0)).astype(int)-2;c1,r1=np.ceil(q.max(0)).astype(int)+2
