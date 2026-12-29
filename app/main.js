@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { TileCity } from './tiles.js';
 import { Ground, Streets, loadRails, loadNewer, loadBacking } from './street.js';
 import { Trees } from './trees.js';
+import { DrawnCity } from './drawn.js';
 import { Fly, Drive, Walk } from './modes.js';
 
 const $ = (id) => document.getElementById(id);
@@ -63,18 +64,29 @@ async function start() {
   scene.add(sun, new THREE.HemisphereLight(0xcfe0ee, 0x6d6a60, 1.7));
 
   const [index, ground, buildings] = await Promise.all([get('tiles.json'), Ground.load(base, city.ground), get('buildings.json')]);
-  const tiles = new TileCity(renderer, scene, base, index, new Streets(base, index.street));
-  Promise.all([loadRails(base), loadNewer(base), loadBacking(base)])
-    .then((parts) => { scene.add(...parts.flat()); dirty = 3; })
-    .catch((e) => console.warn('Some street detail did not load', e));
-
-  Trees.load(base).then((trees) => {
-    scene.add(trees.group);
-    tiles.onFine = (names) => { trees.show(names); dirty = 3; };
-    tiles.onFine(tiles.fine || []);
-  }).catch((e) => console.warn('Trees did not load', e));
-
   const memory = (key, value) => { try { return value === undefined ? localStorage.getItem(key) : localStorage.setItem(key, value); } catch { return null; } };
+  // The scan stays available as a second look; everything else works the same over either one.
+  const look = params.get('look') || memory('look') || (city.drawn ? 'drawn' : 'scan');
+  const drawn = Boolean(city.drawn) && look !== 'scan';
+  const tiles = drawn ? new DrawnCity(renderer, scene, base, index, touch, ground) : new TileCity(renderer, scene, base, index, new Streets(base, index.street));
+  if (drawn) {
+    tiles.light(sun);
+    // Shaded fronts still need some light from one side, or their detail goes flat.
+    const fill = new THREE.DirectionalLight(0xbfd4ea, 0.75);
+    fill.position.set(-0.75, 0.45, 0.6);
+    scene.add(fill);
+    loadRails(base).then((m) => { scene.add(m); dirty = 3; }).catch((e) => console.warn('Tram tracks did not load', e));
+    tiles.ready.catch((e) => { console.error(e); fail('The city did not load. Check your connection, then reload.'); });
+  } else {
+    Promise.all([loadRails(base), loadNewer(base), loadBacking(base)])
+      .then((parts) => { scene.add(...parts.flat()); dirty = 3; })
+      .catch((e) => console.warn('Some street detail did not load', e));
+    Trees.load(base).then((trees) => {
+      scene.add(trees.group);
+      tiles.onFine = (names) => { trees.show(names); dirty = 3; };
+      tiles.onFine(tiles.fine || []);
+    }).catch((e) => console.warn('Trees did not load', e));
+  }
   // Keeps movement smooth by drawing fewer pixels, then less far-off detail, when frames run late.
   const pace = {
     scale: 1, late: 0, early: 0, average: 16, ceiling: 1, last: 0,
@@ -192,19 +204,19 @@ async function start() {
   addEventListener('keyup', (e) => keys.delete(e.code));
   addEventListener('blur', () => keys.clear());
 
-  let look = null;
+  let gaze = null;
   canvas.addEventListener('pointerdown', (e) => {
     canvas.focus({ preventScroll: true });
     showPlaces(false);
-    if (mode === 'walk' && !look) { look = { id: e.pointerId, x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId); }
+    if (mode === 'walk' && !gaze) { gaze = { id: e.pointerId, x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId); }
   });
   canvas.addEventListener('pointermove', (e) => {
-    if (!look || e.pointerId !== look.id || mode !== 'walk') return;
+    if (!gaze || e.pointerId !== gaze.id || mode !== 'walk') return;
     const k = (camera.fov * Math.PI / 180) / innerHeight * 1.5;
-    modes.walk.turn(-(e.clientX - look.x) * k, -(e.clientY - look.y) * k);
-    look.x = e.clientX; look.y = e.clientY;
+    modes.walk.turn(-(e.clientX - gaze.x) * k, -(e.clientY - gaze.y) * k);
+    gaze.x = e.clientX; gaze.y = e.clientY;
   });
-  const endLook = (e) => { if (look && e.pointerId === look.id) look = null; };
+  const endLook = (e) => { if (gaze && e.pointerId === gaze.id) gaze = null; };
   canvas.addEventListener('pointerup', endLook);
   canvas.addEventListener('pointercancel', endLook);
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -236,6 +248,21 @@ async function start() {
 
   $('touch-view').addEventListener('click', () => modes.drive.toggleView());
   document.querySelectorAll('#modes button').forEach((b) => b.addEventListener('click', () => { if (b.dataset.set !== mode) setMode(b.dataset.set); }));
+  // Changing the look reloads the page at the same spot.
+  document.querySelectorAll('#look button').forEach((b) => {
+    b.setAttribute('aria-pressed', String((b.dataset.look === 'drawn') === drawn));
+    b.addEventListener('click', () => {
+      if ((b.dataset.look === 'drawn') === drawn) return;
+      memory('look', b.dataset.look);
+      const to = new URLSearchParams(location.search), s = modes[mode].spot;
+      to.delete('look');
+      to.set('mode', mode);
+      to.set('at', [s.x, s.z, (s.heading || 0) * 180 / Math.PI].map(Math.round).join(','));
+      location.search = to.toString();
+    });
+  });
+  document.body.dataset.look = drawn ? 'drawn' : 'scan';
+  $('look').hidden = $('look-title').hidden = !city.drawn;
   $('about-button').addEventListener('click', () => { keys.clear(); $('about').showModal(); });
 
   function showPlaces(open) { $('places').hidden = !open; $('places-button').setAttribute('aria-expanded', String(open)); }

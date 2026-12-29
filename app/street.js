@@ -64,10 +64,10 @@ const PAVING_FRAG = /* glsl */`
 export const fogUniforms = () => THREE.UniformsUtils.clone(THREE.UniformsLib.fog);
 
 export class Streets {
-  constructor(base, cells) {
+  constructor(base, cells, material) {
     this.base = base;
     this.cells = new Set(cells);
-    this.material = new THREE.ShaderMaterial({
+    this.material = material || new THREE.ShaderMaterial({
       vertexShader: PAVING_VERT, fragmentShader: PAVING_FRAG, uniforms: fogUniforms(), fog: true, side: THREE.DoubleSide,
     });
   }
@@ -101,7 +101,7 @@ export class Streets {
 }
 
 // Positions, triangles, then any extra bytes per corner under the names given.
-function simpleMesh(buf, extra = {}) {
+export function simpleMesh(buf, extra = {}) {
   const head = new DataView(buf);
   const count = head.getUint32(0, true), indices = head.getUint32(4, true);
   const g = new THREE.BufferGeometry();
@@ -121,7 +121,7 @@ function simpleMesh(buf, extra = {}) {
 
 // Wall quads carry their distance along the wall, worked out here in double precision, so window
 // lines stay steady up close, and how far each corner is below the top. Anything else is roof, -1e6.
-function wallMesh(buf, extra) {
+export function wallMesh(buf, extra) {
   const g = simpleMesh(buf, extra), p = g.attributes.position.array, ix = g.index.array;
   const along = new Float32Array(p.length / 3).fill(-1e6), drop = new Float32Array(p.length / 3);
   for (let i = 0; i + 5 < ix.length; i += 3) {
@@ -334,6 +334,12 @@ export class Ground {
     const c = Math.floor(x - this.west), r = Math.floor(-z - this.south);
     if (c < 0 || r < 0 || c >= this.width || r >= this.height) return true;
     return (this.walls[r * (this.width >> 3) + (c >> 3)] >> (c & 7) & 1) === 1;
+  }
+
+  // Marks a spot as solid, for things that were not there when the walls were surveyed.
+  fill(x, z) {
+    const c = Math.floor(x - this.west), r = Math.floor(-z - this.south);
+    if (c >= 0 && r >= 0 && c < this.width && r < this.height) this.walls[r * (this.width >> 3) + (c >> 3)] |= 1 << (c & 7);
   }
 
   inside(x, z, margin = 0) {
