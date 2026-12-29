@@ -8,7 +8,7 @@ O=W+'data/drawn/';os.makedirs(O,exist_ok=True);OX,OY=2000,-250
 ANG=np.radians(21.4);CU,SU=np.cos(ANG),np.sin(ANG)
 uv=lambda p:np.c_[(p[:,0]-OX)*CU+(p[:,1]-OY)*SU,-(p[:,0]-OX)*SU+(p[:,1]-OY)*CU]
 xy=lambda u,v:(u*CU-v*SU,u*SU+v*CU)
-AT=dict(FL=-269.9,FN=-159.3,CO=-47.7,SW=-4.7,EL=-241.8,LC=72.6,BO=188.7,RU=230.4,EX=460.2,SG=693.0,SP=-1163.5,KI=-933.2,WI=-698.8,QU=-467.7,LB=304.7,LO=416.0,LL=536.3,LT=652.5,AB=780.0,FR=905.7,TH=1038.0)
+AT=dict(FL=-269.9,FN=-159.3,CO=-47.7,SW=-4.7,EL=-241.8,LC=72.6,BO=188.7,RU=230.4,EX=460.2,SG=693.0,SP=-1163.5,KI=-933.2,WI=-698.8,QU=-467.7,LB=304.7,LO=416.0,LL=536.3,LT=652.5,AB=780.0,FR=905.7,TH=1038.0,BW=94.0,BX=129.5,MK=779.0)
 # drawn by hand in landmarks.js, so left out of the plain buildings
 LANDMARK={'9362':'cathedral','4817':'station',**{k:'square' for k in('6667','5928','5929','6359','6815','2338')}}
 # single parts drawn by hand: the GPO clock tower, St Michael's bell tower, the Women's Centre towers,

@@ -634,6 +634,7 @@ function street(K, tools) {
     littleLG: { axis: 'u', kerb: [535.9, 542.3], tram: [], cuts: ug, small: 1 }, latrobeG: { axis: 'u', kerb: [643.4, 664.8], tram: [650.3, 658.5], cuts: ug },
     // north of La Trobe Street, up to Franklin Street
     queenN: { axis: 'v', kerb: [-476.8, -455.8], tram: [], cuts: vn, lanes: [-473, -459.4] }, elizabethN: { axis: 'v', kerb: [-244, -226], tram: [-238.8, -232], cuts: vn }, swanstonN: { axis: 'v', kerb: [-12.4, 3.6], tram: [], cuts: vn }, williamN: { axis: 'v', kerb: [-709.4, -688.2], tram: [-702.2, -695.4], cuts: vn },
+    russellN: { axis: 'v', kerb: [218, 241], tram: [], cuts: [653.2, 785], lanes: [221.8, 225, 233.8, 237.2] }, mackenzie: { axis: 'u', kerb: [773.2, 786.4], tram: [], cuts: [230, 372], small: 1 }, exhibitionN: { axis: 'v', kerb: [450, 463.6], tram: [], cuts: [678, 742] },
     therryW: { axis: 'u', kerb: [1028.7, 1036], tram: [], cuts: [-400, -236], small: 1 }, therry: { axis: 'u', kerb: [1025.6, 1039], tram: [], cuts: [-236, -62] },
     elizabethT: { axis: 'v', kerb: [-244.3, -224.6], tram: [-236.8, -231], cuts: [905.7, 1032] }, elizabethV: { axis: 'v', kerb: [-250.5, -217.4], tram: [-236.8, -231], cuts: [1032, 1120] },
     beckett: { axis: 'u', kerb: [772.4, 787.4], tram: [], cuts: [-698.8, -590, -467.7, -238.3, -5], small: 1 }, franklin: { axis: 'u', kerb: [895.2, 917.2], tram: [], cuts: us.slice(0, 3), lanes: [899, 902.6, 909.8, 913.4] },
@@ -727,12 +728,18 @@ function market(K, tools) {
   T.pitch(-414.5, -357, 846.6, 872.6, 30.2, 35.4, 'u', TILE, WALL); K.pitch(39, 90, 921.6, 941, 30.4, 35.6, 'u', TILE, WALL);
   T.pitch(-417, -404, 828, 846, 30.2, 33.2, 'v', TILE, WALL);
   for (const u of [43, 50]) K.round(u, 931.3, [[1, 34], [1, 36.6], [1.25, 36.7], [0.001, 38.4]], RED, 8);
+  // the Eight Hour Day monument, with its globe, on the Russell Street corner
+  { const g = ground(T, -193, 868); T.block(-194.6, -191.4, 866.4, 869.6, g - 0.4, g + 1, '#b9b3a6'); T.block(-193.9, -192.1, 867.1, 868.9, g + 1, g + 3.4, '#a89d8f'); T.round(-193, 868, [[0.62, g + 3.4], [0.5, g + 9], [0.8, g + 9.2], [0.8, g + 9.6], [0.4, g + 9.8], ...dome(0.75, g + 10.5, 0.8)], '#a0705c', 12); }
+  // the old gaol's little cupola
+  { K.round(203, 735, [[1.6, 42.6], [1.6, 46.4], [1.9, 46.6], [1.9, 47], ...dome(1.6, 47, 2.4)], '#a3a49e', 8); }
   // the streets around them
   const S = {
     victoriaW: { axis: 'u', kerb: [879, 901.4], tram: [886.8, 892.8], cuts: [-1051, -847, -768] }, victoria: { axis: 'u', kerb: [879, 901.4], tram: [886.8, 892.4], cuts: [-706, -568, -435] },
     peel: { axis: 'v', kerb: [-1064.6, -1037], tram: [-1053.8, -1047.6], cuts: [650, 888], lanes: [-1058.4, -1042.8] }, swanstonV: { axis: 'v', kerb: [-446.6, -424.4], tram: [-440.2, -433.4], cuts: [800, 890] },
+    victoriaE: { axis: 'u', kerb: [877, 898.4], tram: [], cuts: [-435, -310, -182, -50, 85], lanes: [880.4, 884, 891.6, 895] },
+    russellT: { axis: 'v', kerb: [-201, -176], tram: [], cuts: [] }, lygonT: { axis: 'v', kerb: [-59, -36], tram: [], cuts: [] },
   };
-  lay(S); signals([[S.victoriaW, S.peel], [S.victoria, S.swanstonV]]);
+  lay(S); signals([[S.victoriaE, S.russellT], [S.victoriaE, S.lygonT], [S.victoriaW, S.peel], [S.victoria, S.swanstonV]]);
   tram(-910, 888.4, 'u', 33, 0); tram(-610, 891, 'u', 24, 1);
 }
 
