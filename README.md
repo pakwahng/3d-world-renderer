@@ -28,7 +28,7 @@ Links can open at a spot: `?mode=drive&at=x,z,heading`, in metres from the city 
 **Drawn**, the default, builds the city from flat-coloured shapes with sun and shadow:
 
 - Every building is raised from its surveyed roof outlines (`tools/draw_city.py`). Wall, glass and roof colours are sampled from the scan (`tools/drawn_colours.py`), and the windows are typical patterns, not the real ones.
-- The 192 street fronts on Flinders Street, Flinders Lane, Collins, Swanston and Elizabeth Streets near the station are described one by one in `tools/melbourne_fronts.py`, read by eye from the scan. To correct one, edit its line and run `tools/draw_city.py` again.
+- The 472 street fronts on Flinders Street, Flinders Lane, Collins, Little Collins, Bourke, Queen, Elizabeth, Swanston and Russell Streets are described one by one in `tools/melbourne_fronts.py`, read by eye from the scan. To correct one, edit its line and run `tools/draw_city.py` again.
 - The station, St Paul's, Federation Square, the Town Hall tower and a few other towers are modelled in `cities/melbourne/landmarks.js`, with the trams, lamps, signals and road lines.
 
 **Photo scan** is the council's 2018 textured mesh. Choose either one under About.
