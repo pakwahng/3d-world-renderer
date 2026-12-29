@@ -180,23 +180,44 @@ function gable(b, W, y0, y1, o, wall) {
   if (w > 1.6 && y1 - y0 > 2.2) b.turned(xm, D - 0.02, [], c);
 }
 
+// Which bays belong to which shop. A shop takes about 11 metres of a front and has one way in; a lobby or a
+// hall takes the whole front, with another way in every 40 metres or so.
+export function tenants(W, n, hall) {
+  const count = Math.min(n, Math.max(1, Math.round(hall ? W / 40 : W / 11))), list = [];
+  for (let k = 0; k < count; k++) list.push([Math.round(n * k / count), Math.round(n * (k + 1) / count)]);
+  return list;
+}
+
 function shops(b, W, y1, o, wall, ground) {
-  const n = o.n || Math.max(1, Math.round(W / 5)), c = o.c || wall, bay = W / n, low = Math.min(...ground) - 0.6;
+  const n = o.n || Math.max(1, Math.round(W / 5)), c = o.c || wall, bay = W / n, low = Math.min(...ground) - 0.6, half = Math.min(0.45, bay * 0.09);
   const g = (x) => { const t = Math.min(3.999, Math.max(0, x / W * 4)), k = Math.floor(t); return ground[k] + (ground[k + 1] - ground[k]) * (t - k); };
-  const SIGNS = ['#20262b', '#e9e4d6', '#22344c', '#2b4a3c', '#6d2526', '#b48a3c', '#51555a', '#cfc8b6'];
-  for (let k = 0; k <= n; k++) { const x = bay * k, half = Math.min(0.45, bay * 0.09); b.box(Math.max(0, x - half), Math.min(W, x + half), low, y1, 0, D + 0.05, c); }
-  for (let k = 0; k < n; k++) {
-    const x0 = bay * k, x1 = x0 + bay, f = Math.min(g(x0), g(x1)), top = o.hall ? Math.max(f + 3, y1 - 0.9) : Math.min(f + 3.1, y1 - 0.8);
-    const r = next();
-    b.pane(x0, x1, f - 0.3, top, 0.06, r < 0.5 ? '#8d7a5e' : '#7d8488', Math.max(1, Math.round(bay / 1.7)), 1, [2, next(), 0.25]);
-    b.box(x0, x1, f - 0.6, f + 0.4, 0, D * 0.8, shade(c, 0.75));
-    const dx = x0 + bay * (r < 0.5 ? 0.3 : 0.7);
-    b.pane(dx - 0.55, dx + 0.55, f - 0.3, f + 2.35, D * 0.8 + 0.02, '#5b6468', 1, 1, [0, next(), 0.2]);
-    if (!o.hall && y1 - top > 0.9) {
-      b.box(x0, x1, top, Math.min(top + 0.85, y1), 0, D - 0.04, o.sign || SIGNS[Math.floor(next() * SIGNS.length)]);
-      if (y1 - top > 3.2) { b.box(x0, x1, top + 0.85, top + 1.3, 0, D - 0.02, c); b.pane(x0, x1, top + 1.3, y1 - 0.5, 0.05, '#4b565c', Math.max(2, Math.round(bay / 1.3)), 1, [0, next(), 0.5]); b.box(x0, x1, y1 - 0.5, y1, 0, D, c); }
-      else b.box(x0, x1, top + 0.85, y1, 0, D - 0.02, c);
-    } else b.box(x0, x1, top, y1, 0, D, c);
+  const SIGNS = ['#20262b', '#e9e4d6', '#22344c', '#2b4a3c', '#6d2526', '#b48a3c', '#51555a', '#cfc8b6'], FRAME = '#2b3034';
+  for (let k = 0; k <= n; k++) { const x = bay * k; b.box(Math.max(0, x - half), Math.min(W, x + half), low, y1, 0, D + 0.05, c); }
+  for (const [from, to] of tenants(W, n, o.hall)) {
+    // everything one shop shares: its lighting, its sign and the bay with the way in
+    const r = next(), light = r < 0.5 ? '#8d7a5e' : '#7d8488', sign = o.sign || SIGNS[Math.floor(next() * SIGNS.length)], many = to - from;
+    const way = o.hall || many > 2 ? from + (many >> 1) : from + Math.floor(next() * many), side = next();
+    for (let k = from; k < to; k++) {
+      const x0 = bay * k, x1 = x0 + bay, f = Math.min(g(x0), g(x1)), top = o.hall ? Math.max(f + 3, y1 - 0.9) : Math.min(f + 3.1, y1 - 0.8);
+      const a = x0 + half, e = x1 - half, glass = (p, q, y) => { if (q - p > 0.15) b.pane(p, q, y, top, 0.06, light, Math.max(1, Math.round((q - p) / 2.6)), 1, [2, next(), 0.25]); };
+      const plinth = (p, q) => b.box(p, q, f - 0.6, f + 0.5, 0, D * 0.8, shade(c, 0.75));
+      if (k === way) {
+        // glass doors in a dark frame, with a light over them
+        const wide = Math.min(o.hall || bay > 4 ? 1.9 : 1.05, e - a - 0.1), mid = o.hall ? (a + e) / 2 : a + wide / 2 + (e - a - wide) * (side < 0.5 ? 0.12 : 0.88);
+        const p = mid - wide / 2, q = mid + wide / 2, sill = g(mid) - 0.05, head = Math.min(sill + 2.3, top - 0.1);
+        glass(a, p, f - 0.3); glass(q, e, f - 0.3); plinth(x0, p); plinth(q, x1);
+        b.pane(p, q, sill, head, 0.05, light, wide > 1.5 ? 2 : 1, 1, [2, next(), 0.05]); b.pane(p, q, head, top, 0.05, light, 1, 1, [2, next(), 0.05]);
+        b.box(p, q, f - 0.6, sill, 0, D * 0.8, '#8b8e90');
+        for (const x of [p, q]) b.box(x - 0.05, x + 0.05, sill, top, 0, 0.16, FRAME);
+        b.box(p, q, head - 0.05, head + 0.05, 0, 0.16, FRAME);
+        for (const x of wide > 1.5 ? [mid - 0.12, mid + 0.12] : [q - 0.16]) b.box(x - 0.02, x + 0.02, sill + 0.8, sill + 1.4, 0.06, 0.12, '#c9ccce');
+      } else { glass(a, e, f - 0.3); plinth(x0, x1); }
+      if (!o.hall && y1 - top > 0.9) {
+        b.box(x0, x1, top, Math.min(top + 0.85, y1), 0, D - 0.04, sign);
+        if (y1 - top > 3.2) { b.box(x0, x1, top + 0.85, top + 1.3, 0, D - 0.02, c); b.pane(x0, x1, top + 1.3, y1 - 0.5, 0.05, '#4b565c', Math.max(2, Math.round(bay / 1.3)), 1, [0, next(), 0.5]); b.box(x0, x1, y1 - 0.5, y1, 0, D, c); }
+        else b.box(x0, x1, top + 0.85, y1, 0, D - 0.02, c);
+      } else b.box(x0, x1, top, y1, 0, D, c);
+    }
   }
   b.box(0, W, y1 - 0.28, y1, 0, D + 0.22, shade(c, 1.1));
 }

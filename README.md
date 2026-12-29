@@ -74,7 +74,7 @@ Until 29/12/2026 the site also offered the council's 2018 textured mesh as a sec
 The council data was cropped, simplified and combined:
 
 - Trees stand at their surveyed spots, at the height and spread the scan measured (`tools/trees.py`). Trees planted since the scan are drawn small.
-- Awnings are drawn where the scan shows one (`tools/extras.py`). The shops under them are invented, because no open data shows them.
+- Awnings are drawn where the scan shows one (`tools/extras.py`). The shops under them are invented, because no open data shows them. Each shop takes about 11 metres of a front and has one way in; a lobby has one about every 40 metres (`tenants` in `app/facade.js`).
 
 ## Rebuilding Melbourne's data
 
