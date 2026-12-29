@@ -10,7 +10,7 @@ The site is plain files: no build step and no server. GitHub Pages serves this r
 
 | Folder | What is in it |
 | --- | --- |
-| `index.html`, `app/` | The viewer. `drawn.js`, `facade.js` and `crowns.js` make the buildings and trees, `street.js` the paving and the ground, `suburbs.js` and `suburbs-worker.js` everything outside the centre, and `modes.js` flying, driving and walking |
+| `index.html`, `app/` | The viewer. `drawn.js`, `facade.js` and `crowns.js` make the buildings and trees, `street.js` the paving and the ground, `suburbs.js` and `suburbs-worker.js` everything outside the centre, `houses.js` Doncaster's detailed houses, and `modes.js` flying, driving and walking |
 | `cities/<id>/` | One city's data, already converted for the web |
 | `tools/` | The Python scripts that turn public data into `cities/<id>/` |
 | `vendor/` | three.js and fonts, so nothing loads from another site |
@@ -45,6 +45,13 @@ Phones use shorter distances. A level is freed again once you are well past the 
 
 Heights come from the map, the council's survey, the number of storeys, or (for large buildings) the satellite height model. The other 23% are typical heights. Roof and wall colours are invented, and so are trees where none are mapped.
 
+#### Doncaster, in detail
+
+Doncaster is drawn more closely than the other suburbs. `tools/doncaster.py` adds to the squares that `suburbs.py` made: which wall of each house faces the street, where its garage, drive and front fence go, gardens, and shop names from the map. `app/houses.js` turns that into walls with cut-in windows, one front door a house, tiled roofs, balconies and shopfronts, 200 m at a time, when you are within about 340 m (230 m on phones), and frees them again when you leave.
+
+- 46 larger buildings, such as Westfield and the Doncaster Hill towers, are described by hand in `tools/doncaster_marks.py`, read by eye from four aerial photos taken by Bob Tan in April 2023 (Wikimedia Commons, CC BY 4.0). To correct one, edit its line and run `tools/doncaster.py` again.
+- The other 7,700 or so stand on their mapped outlines at their mapped heights. Everything else about them is typical of the area, not the real thing.
+
 ### The photo scan it is drawn from
 
 Until 29/12/2026 the site also offered the council's 2018 textured mesh as a second look. It took about 560 MB, so it was removed. The scan is still the reference for storeys, windows and colours, and there are two ways to see it:
@@ -61,6 +68,7 @@ Until 29/12/2026 the site also offered the council's 2018 textured mesh as a sec
 | Building outlines and roof heights, awning lines, and walls you can't walk through | City of Melbourne 2023 Building Footprints | CC BY 4.0 |
 | Where each tree stands and what kind it is | City of Melbourne Urban Forest | CC BY 4.0 |
 | Street and building names, tram lines, water | OpenStreetMap contributors through Overture Maps, 2026-12-16 release | ODbL |
+| Shop names, and the reference for Doncaster's larger buildings | Overture Maps places, 2026-12-16 release; aerial photos by Bob Tan, April 2023 | CDLA Permissive 2.0; CC BY 4.0 |
 | Ground heights outside the centre | Copernicus DEM GLO-30, fitted to the council's ground levels | Copernicus licence, credit required |
 
 The council data was cropped, simplified and combined:
@@ -89,6 +97,7 @@ python tools/index_city.py
 python tools/fetch_suburbs.py
 python tools/suburbs_land.py 20000
 python tools/suburbs.py 20000
+python tools/doncaster.py
 ```
 
 The number is the radius in metres. The suburbs steps take about ten minutes once the data is down, and also settle a few walls and trees in `drawn/` onto the ground, so run them after `index_city.py`.

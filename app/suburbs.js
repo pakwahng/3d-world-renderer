@@ -2,7 +2,7 @@
 // and houses, roads and trees up close, and lets go of each level again as you move away.
 import * as THREE from 'three';
 import { unzip } from './street.js';
-import { lit, inject, WALLS, NOISE } from './drawn.js';
+import { lit, inject, WALLS, NOISE, PANES } from './drawn.js';
 
 const hex = (h) => [1, 3, 5].map((k) => parseInt(h.slice(k, k + 2), 16));
 const S = 25;
@@ -39,6 +39,19 @@ const BOXES = () => lit({
   turn: 'vec2 way = vec2(cos(size.z), sin(size.z)); vec3 objectNormal = vec3(normal.x * way.x + normal.z * way.y, normal.y, -normal.x * way.y + normal.z * way.x);',
   place: 'vec2 way2 = vec2(cos(size.z), sin(size.z)), at = position.xz * size.xy * 2.0; vec3 transformed = vec3(spot.x + at.x * way2.x + at.y * way2.y, spot.z + (position.y > 0.0 ? spot.w : -1.5), -spot.y - at.x * way2.y + at.y * way2.x);',
   body: 'vec3 c = vFace.y > 0.5 ? vRoof : vWall * 0.88; diffuseColor.rgb = c * c;',
+});
+
+// Detailed houses: courses of brick, rows of tiles and seams in metal, which fade out with distance.
+const SKIN = () => lit({
+  vertex: 'attribute vec3 skin;', vars: 'varying vec3 vSkin;', carry: 'vSkin = skin;', settings: { vertexColors: true, side: THREE.DoubleSide },
+  body: /* glsl */`
+    vec3 c = vColor.rgb; c *= c; vec2 p = vSkin.xy, w = fwidth(p) * 0.7 + 1e-4; int k = int(vSkin.z + 0.5); float close = 1.0 - smoothstep(0.02, 0.10, max(w.x, w.y));
+    if (k == 1) { float row = floor(p.y / 0.086), x = p.x + 0.12 * mod(row, 2.0); float joint = max(bar(p.y, 0.086, 0.0, 0.011, w.y), bar(x, 0.24, 0.0, 0.011, w.x)); c *= mix(1.0, 0.90 + 0.22 * hash(vec2(row, floor(x / 0.24))), close); c = mix(c, vec3(0.50, 0.47, 0.42), joint * 0.45 * close); }
+    else if (k == 2) { float row = floor(p.y / 0.34); c *= 1.0 - 0.34 * bar(p.y, 0.34, 0.0, 0.07, w.y) - 0.16 * bar(p.x, 0.30, 0.0, 0.08, w.x); c *= mix(1.0, 0.92 + 0.16 * hash(vec2(row, floor(p.x / 0.3))), close); }
+    else if (k == 3) c *= 1.0 - 0.18 * bar(p.x, 0.62, 0.0, 0.05, w.x);
+    else if (k == 4) c *= 1.0 - 0.28 * bar(p.y, 0.17, 0.0, 0.022, w.y);
+    else if (k == 5) c *= 1.0 - 0.16 * max(bar(p.x, 3.0, 0.0, 0.04, w.x), bar(p.y, 3.0, 0.0, 0.04, w.y));
+    diffuseColor.rgb = c;`,
 });
 
 export class Suburbs {
@@ -87,11 +100,12 @@ export class Suburbs {
     this.stem = new THREE.CylinderGeometry(0.8, 1.2, 1, 5, 1, true).translate(0, 0.5, 0);
   }
 
-  ask(level, url, cell) {
+  ask(level, url, cell, w, plot) {
     return new Promise((done, fail) => {
-      const id = this.next++, w = this.workers[id % this.workers.length];
+      const id = this.next++;
+      w ||= this.workers[id % this.workers.length];
       this.jobs.set(id, { done, fail, w });
-      w.postMessage({ id, level, url: new URL(url, document.baseURI).href, cell });
+      w.postMessage({ id, level, url: url && new URL(url, document.baseURI).href, cell, plot });
     });
   }
 
@@ -133,20 +147,60 @@ export class Suburbs {
     const set = this.start(cell), ink = this.ink;
     this.floor(set, d.terrain, ink.lot);
     this.mesh(set, this.shape({ position: [d.ground.pos, 3], kind: [d.ground.kind, 1] }, d.ground.index), ink.land, { order: -1 });
-    if (d.houses) {
-      const h = d.houses, g = new THREE.InstancedBufferGeometry();
+    const plain = (h, set, sphere) => {
+      const g = new THREE.InstancedBufferGeometry();
       g.index = this.wall.index; g.setAttribute('position', this.wall.attributes.position);
       for (const [k, size, norm] of [['ends', 4], ['span', 3], ['paint', 4, true], ['tint', 4, true], ['about', 2]]) g.setAttribute(k, new THREE.InstancedBufferAttribute(h[k], size, !!norm));
       g.instanceCount = h.ends.length / 4;
-      this.mesh(set, g, ink.walls, { casts: true, sphere: this.around(cell) }).customDepthMaterial = ink.wallShade;
+      this.mesh(set, g, ink.walls, { casts: true, sphere }).customDepthMaterial = ink.wallShade;
       this.mesh(set, this.shape({ position: [h.roof, 3], color: [this.tones(h.tiles), 3, true] }), ink.flat, { casts: true });
-    }
+    };
+    if (d.houses) plain(d.houses, set, this.around(cell));
+    // Plots with detailed houses show plain ones until someone is close.
+    cell.plots = d.plots && d.plots.map(({ k, houses, always }) => {
+      const p = { k, always, x: cell.i * 1000 + (k - 1) % 5 * 200 + 100, y: cell.j * 1000 + Math.floor((k - 1) / 5) * 200 + 100, plain: new THREE.Group(), fine: null, asked: false };
+      const sphere = this.around(cell); sphere.center.x += p.x - cell.i * 1000 - 500; sphere.center.z -= p.y - cell.j * 1000 - 500; sphere.radius = 260;
+      if (houses) plain(houses, p.plain, sphere);
+      set.add(p.plain);
+      return p;
+    });
     if (d.bridges) this.mesh(set, this.shape({ position: [d.bridges.pos, 3], color: [this.tones(d.bridges.col), 3, true] }), ink.flat, { casts: true });
     this.wood(set, cell, d.trees, true);
     cell.solid = d.solid;
     cell.decks = this.decks(cell, d.bridges);
     this.onroads?.(cell, d.roads, d.bridges ? d.bridges.list : []);
     return set;
+  }
+
+  // ---- detailed houses, one plot of 200 m at a time ----
+  async detail(cell, p) {
+    p.asked = true; this.running++;
+    try {
+      const d = await this.ask('fine', null, [cell.i, cell.j], cell.worker, p.k);
+      if (!cell.plots || !cell.plots.includes(p) || !p.asked) return;
+      const set = p.fine = new THREE.Group(), s = d.solid, g = d.glass, near = cell.levels.near;
+      if (s.index.length) this.mesh(set, this.shape({ position: [s.pos, 3], normal: [s.nor, 3, true], color: [s.col, 3, true], skin: [s.skin, 3] }, s.index), this.ink.skin ||= SKIN().material, { casts: true });
+      if (g) this.mesh(set, this.shape({ position: [g.pos, 3], normal: [g.nor, 3, true], color: [this.tones(g.col), 3, true], cell: [g.cell, 2], pane: [g.pane, 2], look: [g.look, 3] }, g.index), this.ink.panes ||= Object.assign(PANES().material, { side: THREE.DoubleSide }));
+      for (const q of d.signs) set.add(this.board(...q));
+      near.add(set); p.plain.visible = false; this.changed = true;
+    } catch (e) { console.warn(e); p.asked = false; } finally { this.running--; this.stale = true; }
+  }
+
+  bare(p) {
+    p.asked = false; p.plain.visible = true;
+    if (!p.fine) return;
+    p.fine.traverse((m) => { if (m.isMesh) { m.geometry.dispose(); if (m.material.map) { m.material.map.dispose(); m.material.dispose(); } } });
+    p.fine.removeFromParent(); p.fine = null; this.changed = true;
+  }
+
+  // A shop's name on a board.
+  board(text, x, y, z, ax, az, w, h, ink, back) {
+    const c = document.createElement('canvas'), tall = 64, t = c.getContext('2d'); c.height = tall; c.width = Math.min(1024, Math.round(tall * w / h));
+    t.fillStyle = back; t.fillRect(0, 0, c.width, tall); t.fillStyle = ink; t.textAlign = 'center'; t.textBaseline = 'middle'; t.font = '600 42px "Barlow Condensed", sans-serif'; t.fillText(text, c.width / 2, tall / 2 + 2, c.width - 16);
+    const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshLambertMaterial({ map, side: THREE.DoubleSide }));
+    m.position.set(x - az * 0.45, y, z + ax * 0.45); m.rotation.y = Math.atan2(-az, ax);
+    return m;
   }
 
   mid(cell, d, map) {
@@ -187,8 +241,10 @@ export class Suburbs {
     if (cell.asked[level]) return cell.asked[level];
     const url = `${this.base}${level}/${cell.key}`;
     this.running++;
+    const worker = this.workers[Math.abs(cell.i + cell.j) % this.workers.length];
+    if (level === 'near') cell.worker = worker;
     const job = (async () => {
-      const [d, map] = await Promise.all([this.ask(level, `${url}.bin`, [cell.i, cell.j]), level === 'mid' ? this.picture(`${url}.webp`) : null]);
+      const [d, map] = await Promise.all([this.ask(level, `${url}.bin`, [cell.i, cell.j], level === 'near' ? worker : null), level === 'mid' ? this.picture(`${url}.webp`) : null]);
       const set = this[level](cell, d, map);
       cell.levels[level] = set; this.group.add(set); this.changed = true;
       this.settle(cell);
@@ -226,6 +282,7 @@ export class Suburbs {
   drop(cell, level) {
     const set = cell.levels[level];
     if (!set) return;
+    if (level === 'near' && cell.plots) { for (const p of cell.plots) this.bare(p); cell.plots = null; cell.worker.postMessage({ drop: [cell.i, cell.j] }); }
     set.traverse((m) => {
       if (!m.isMesh) return;
       if (m.isInstancedMesh) m.dispose();
@@ -266,6 +323,11 @@ export class Suburbs {
         if (c.want === 0 && !c.asked.near) queue.push([d, c, 'near']);
         if (c.want === 1 && !c.asked.mid) queue.push([d + 300, c, 'mid']);
         this.settle(c);
+        if (c.plots) for (const q of c.plots) {
+          const e = Math.hypot(Math.max(Math.abs(p.x - q.x) - 100, 0), Math.max(Math.abs(-p.z - q.y) - 100, 0), Math.max(p.y - this.level(p.x, p.z) - 40, 0));
+          if ((q.always || e < near * 0.55) && !q.asked) queue.push([e, c, q]);
+          else if (!q.always && e > near * 0.75 + 30 && q.asked) this.bare(q);
+        }
       }
       for (const g of this.regions.values()) {
         const d = Math.min(...g.cells.map((c) => c.d));
@@ -274,7 +336,7 @@ export class Suburbs {
       }
       this.queue = queue.sort((a, b) => a[0] - b[0]);
     }
-    while (this.queue.length && this.running < (this.small ? 3 : 6)) { const [, c, level] = this.queue.shift(); if (!level) { if (!c.asked) this.outline(c); } else if (!c.asked[level]) this.fetch(c, level); }
+    while (this.queue.length && this.running < (this.small ? 3 : 6)) { const [, c, level] = this.queue.shift(); if (!level) { if (!c.asked) this.outline(c); } else if (level.k) { if (!level.asked && c.plots && c.plots.includes(level)) this.detail(c, level); } else if (!c.asked[level]) this.fetch(c, level); }
     this.busy = this.running > 0 || this.queue.length > 0;
   }
 

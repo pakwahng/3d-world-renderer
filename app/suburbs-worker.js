@@ -1,6 +1,8 @@
 // Turns one square of map data into triangles, away from the main thread so movement stays smooth.
 // Inside a square everything is measured from its south-west corner: x east, y up, z south (so z runs 0 to -1000).
+importScripts('./houses.js');
 let land = null, look = null;
+const kept = new Map();                                                // squares with detailed houses, while they are near
 
 async function unzip(url) {
   const res = await fetch(url);
@@ -11,7 +13,7 @@ async function unzip(url) {
 }
 const TYPES = { u1: Uint8Array, i1: Int8Array, u2: Uint16Array, i2: Int16Array, u4: Uint32Array, i4: Int32Array, f4: Float32Array };
 function open(buf) {
-  const size = new DataView(buf).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, size))), out = { names: head.names };
+  const size = new DataView(buf).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, size))), out = { names: head.names, homes: head.homes, blocks: head.blocks, signs: head.signs, always: head.always };
   for (const [k, [type, at, n]] of Object.entries(head.a)) out[k] = new TYPES[type](buf, 4 + size + at, n);
   return out;
 }
@@ -127,11 +129,13 @@ class Drape {
 // kinds of line: 0 motorway to 8 service, 9 pedestrian, 10 track to 15 other paths, 16 rail, 17 tram
 function streets(d, cell) {
   const g = new Drape(cell);
+  if (d.gyi) for (let k = 0; k < d.gyi.length; k += 3) g.add([0, 1, 2].flatMap((c) => [d.gyv[d.gyi[k + c] * 2] / 20, d.gyv[d.gyi[k + c] * 2 + 1] / 20]), 1);
   if (d.gk) { const v = walk(d.gv); for (let k = 0; k < d.gk.length; k++) { const p = []; for (let c = 0; c < 3; c++) p.push(v[d.gi[k * 3 + c] * 2], v[d.gi[k * 3 + c] * 2 + 1]); g.add(p, d.gk[k]); } }
   const roads = [];
   if (d.rk) { const v = walk(d.rv); let at = 0; for (let k = 0; k < d.rk.length; k++) { roads.push({ k: d.rk[k] & 31, w: d.rw[k] / 20, name: d.names[d.rn[k]], line: v.slice(at, at + d.rc[k] * 2) }); at += d.rc[k] * 2; } }
   const each = (pick, fn) => { for (const r of roads) if (pick(r.k)) fn(r); };
   each((k) => k === 16, (r) => g.ribbon(r.line, -r.w, r.w, 6));
+  if (d.yv) for (let k = 0; k < d.yv.length; k += 8) g.add(Array.from(d.yv.subarray(k, k + 8), (c) => c / 20), 5);
   each((k) => k > 9 && k < 16, (r) => g.ribbon(r.line, -r.w, r.w, 8, true));
   each((k) => k > 1 && k < 8, (r) => g.ribbon(r.line, -r.w - 3.2, r.w + 3.2, 8, true));
   each((k) => k > 1 && k < 7, (r) => g.ribbon(r.line, -r.w - 1.7, r.w + 1.7, 7, true));
@@ -182,19 +186,24 @@ function bridges(d, [ci, cj]) {
 }
 
 const PITCH = 0.42;
-function houses(d) {
+function houses(d, plot = 0) {
   if (!d.bn) return null;
-  const N = d.bn.length, v = walk(d.bv), Q = v.length / 2, ends = new Float32Array(Q * 4), span = new Float32Array(Q * 3), paint = new Uint8Array(Q * 4), tint = new Uint8Array(Q * 4), about = new Float32Array(Q * 2);
+  const only = (b) => !d.fd || d.fd[b] === plot;
+  let sides = 0;
+  for (let b = 0; b < d.bn.length; b++) if (only(b)) sides += d.bn[b];
+  if (!sides) return null;
+  const N = d.bn.length, v = d.v ||= walk(d.bv), Q = sides, ends = new Float32Array(Q * 4), span = new Float32Array(Q * 3), paint = new Uint8Array(Q * 4), tint = new Uint8Array(Q * 4), about = new Float32Array(Q * 2);
   const pos = new Numbers(Float32Array, 1 << 16), col = new Numbers(Uint8Array, 1 << 16), hp = d.hp ? walk(d.hp) : [], hn = d.hs ? d.hs.length / 2 : 0;
-  let at = 0, tri = 0, hip = 0;
+  let at = 0, tri = 0, hip = 0, to = 0;
   for (let b = 0; b < N; b++) {
+    if (!only(b)) { at += d.bn[b]; tri += d.bt[b] * 3; hip += d.br[b]; continue; }
     const n = d.bn[b], z = d.bz[b] / 20, low = d.bl[b] / 20 - 1, h = d.bh[b] / 20, s = d.bs[b], wall = look.walls[d.bw[b]], tile = look.roofs[d.bf[b]], rects = d.br[b];
     let most = 0;
     for (let r = hip; r < hip + rects; r++) most = Math.max(most, d.hs[hn + r] / 20);
     const slope = most ? Math.min(PITCH, 2.8 / most, h * 0.42 / most) : 0, eave = z + h - most * slope;
     for (let k = 0; k < n; k++) {
-      const q = at + k, e = at + (k + 1) % n;
-      ends.set([v[q * 2], v[q * 2 + 1], v[e * 2], v[e * 2 + 1]], q * 4); span.set([low, eave, z], q * 3);
+      const p = at + k, e = at + (k + 1) % n, q = to + k;
+      ends.set([v[p * 2], v[p * 2 + 1], v[e * 2], v[e * 2 + 1]], q * 4); span.set([low, eave, z], q * 3);
       paint.set([...wall, s & 7], q * 4); tint.set([70, 80, 88, s & 8 ? 255 : 0], q * 4); about.set([(b * 37) % 977, h], q * 2);
     }
     for (let t = 0; t < d.bt[b] * 3; t++) { const q = at + d.bi[tri + t]; pos.push(v[q * 2], eave, -v[q * 2 + 1]); col.push(...tile); }
@@ -204,7 +213,7 @@ function houses(d) {
       const P = (u, w, h) => [x + u * c - w * i, h, -(y + u * i + w * c)], A = P(-L, -W, dn), B = P(L, -W, dn), C = P(L, W, dn), D = P(-L, W, dn), E = P(-R, 0, up), F = P(R, 0, up), end = gable ? wall : tile;
       for (const [tone, ...ps] of [[tile, A, B, F, A, F, E], [tile, C, D, E, C, E, F], [end, B, C, F], [end, D, A, E]]) for (const p of ps) { pos.push(...p); col.push(...tone); }
     }
-    at += n; tri += d.bt[b] * 3; hip += rects;
+    at += n; to += n; tri += d.bt[b] * 3; hip += rects;
   }
   return { ends, span, paint, tint, about, roof: pos.done(), tiles: col.done() };
 }
@@ -252,7 +261,11 @@ function blocks(d) {
 }
 
 const JOBS = {
-  near(d, cell) { const s = streets(d, cell); return { terrain: terrain(cell), ground: s.ground, roads: s.roads, bridges: bridges(d, cell), houses: houses(d), trees: trees(d), solid: d.no.slice() }; },
+  near(d, cell) {
+    const s = streets(d, cell); let plots = null;
+    if (d.fd) { kept.set(cell.join(), d); plots = [...new Set(d.fd)].filter((k) => k).map((k) => ({ k, always: d.always.includes(k), houses: houses(d, k) })); }
+    return { plots, terrain: terrain(cell), ground: s.ground, roads: s.roads, bridges: bridges(d, cell), houses: houses(d), trees: trees(d), solid: d.no.slice() };
+  },
   mid(d, cell) { return { terrain: terrain(cell), boxes: boxes(d), trees: trees(d) }; },
   // One set of numbers for 4 km of country, with a note of which part belongs to which square.
   far(d, cells) {
@@ -273,10 +286,11 @@ const JOBS = {
 };
 
 onmessage = async ({ data }) => {
+  if (data.drop) { kept.delete(data.drop.join()); return; }
   if (data.land) { ({ land, look } = data); return; }
-  const { id, level, url, cell } = data;
+  const { id, level, url, cell, plot } = data;
   try {
-    const out = JOBS[level](open(await unzip(url)), cell), move = new Set();
+    const out = level === 'fine' ? fine(kept.get(cell.join()), cell, plot, look) : JOBS[level](open(await unzip(url)), cell), move = new Set();
     (function find(o) { if (ArrayBuffer.isView(o)) move.add(o.buffer); else if (o && typeof o === 'object') Object.values(o).forEach(find); })(out);
     postMessage({ id, out }, [...move]);
   } catch (e) { postMessage({ id, error: String(e) }); }
