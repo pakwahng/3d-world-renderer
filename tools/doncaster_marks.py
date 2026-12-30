@@ -57,4 +57,7 @@ MARKS = [
     # ---- civic ----
     M(1453, 414, '#aeb6ba', P(0, 12, 'glass', 3, '#c4c8c8', c2='#4d6675', top='plant', signs=[('MC²', 's', 10, 5, 2, '#ffffff', '#39434b')])),
     M(1568, 482, '#8d6a52', P(0, 7.6, 'office', 2, '#8d6a52', c2='#39434b', signs=[('MANNINGHAM', 's', 6.6, 9, 1, '#ffffff', '#5b4a40')]), roof='#9d9c97'),
+    # ---- two newer homes, from street and aerial photos: one of timber and dark glass, and three townhouses still being built (their colours are guesses) ----
+    M(-45, 134, '#7b5140', P(0, 6.8, 'dark', 2, '#77614e', c2='#343a40', end=[(.85, .53), (.52, -.85), (-.86, -.52)], ec='#77614e'), roof='#ecebe6'),
+    M(-34, 187, WHITE, *[P(0, 6.7, 'office', 2, c, on=[(-43, y), (-28, y), (-27.4, y + 8.8), (-42.4, y + 8.8)]) for y, c in ((172.2, WHITE), (181.2, '#a9a7a1'), (190.2, WHITE))], roof='#d8dad8'),
 ]

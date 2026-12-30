@@ -8,11 +8,12 @@ Usage: python tools/doncaster.py
 import sys; sys.argv = sys.argv[:1]
 from suburbs import *
 from doncaster_marks import MARKS
+from doncaster_homes import HOMES
 
 HOOD, PLOT = 'Doncaster', 200
 # colours seen in Bob Tan's April 2023 aerial photos, added after the shared ones
-MORE_WALLS = ['#a0583c', '#7b5140', '#a98d6b', '#cdbd9c', '#ecebe6', '#8c8f90', '#5b4a40', '#4b4f52', '#b86a42', '#6d6a64']
-MORE_ROOFS = ['#74716c', '#6b5a50', '#8a837a', '#b3603c', '#474b4f', '#d3d6d4', '#5f5650', '#948d86']
+MORE_WALLS = ['#a0583c', '#7b5140', '#a98d6b', '#cdbd9c', '#ecebe6', '#8c8f90', '#5b4a40', '#4b4f52', '#b86a42', '#6d6a64', '#e2ddd0', '#c98a5a', '#cfcbc0']
+MORE_ROOFS = ['#74716c', '#6b5a50', '#8a837a', '#b3603c', '#474b4f', '#d3d6d4', '#5f5650', '#948d86', '#8a5a48', '#5d6570']
 W0, R0 = len(WALLS), len(ROOFS)
 SHOP = {'retail', 'commercial', 'office', 'warehouse', 'supermarket', 'kiosk'}
 NOT_SHOPS = ('real_estate', 'home', 'professional', 'b2b', 'corporate', 'construction', 'counsel', 'travel', 'lodging', 'historic', 'parking', 'organ', 'school', 'college', 'community', 'event', 'delivery', 'sport_league')
@@ -46,10 +47,10 @@ def green_up(_, path, yard, o, size):
 
 
 def storeys(r, h):
-    """How many floors a house has. The map's own count comes first. Satellite heights read low: where the map has both,
-    half the two storey houses here measure under 4.9 m, so anything over 4.8 m is taken as two."""
+    """How many floors a house has. The map's own count comes first. Satellite heights tell little: single
+    storey houses here reach 5.3 m and half of the two storey ones measure under 4.9 m. So two only when it is clear."""
     n = r.get('num_floors')
-    return min(int(n), 3) if n else 2 if h > 4.8 else 1
+    return min(int(n), 3) if n else 2 if h > 5.4 else 1
 
 
 def addresses(clip, tree, G):
@@ -116,7 +117,9 @@ def main():
     homes_on = addresses(clip.buffer(60), tree, G); marks = []
     for m in MARKS:
         i = tree.query(shapely.Point(m['at'][0] + 13000, m['at'][1] + 3000).buffer(3), predicate='intersects'); assert len(i), m['at']; k = min(i, key=lambda k: G[k].area); marks.append((G[k], m, int(k)))
-    marked = {i: m for _, m, i in marks}
+    marked = {i: m for _, m, i in marks}; seen_homes = {}
+    for m in HOMES: i = tree.query(shapely.Point(m['at'][0] + 13000, m['at'][1] + 3000), predicate='intersects'); assert len(i), m['at']; seen_homes[int(min(i, key=lambda k: G[k].area))] = m
+    assert len(seen_homes) == len(HOMES)
     made = collections.Counter(); yards = []; fence_tree = []; recolour = []
     cells = sorted({(int(np.floor(x / CELL)), int(np.floor(y / CELL))) for x in np.arange(area.bounds[0], area.bounds[2] + 99, 100) for y in np.arange(area.bounds[1], area.bounds[3] + 99, 100)})
     for i, j in cells:
@@ -133,7 +136,7 @@ def main():
             q = v[at[b]:at[b + 1]]; p = shapely.Polygon(q); p = p if p.is_valid else p.buffer(0); c = np.array(p.centroid.coords[0])
             if not area.contains(shapely.Point(c)): continue
             hit = tree.query(p.representative_point(), predicate='intersects'); w = int(hit[0]) if len(hit) else -1; r = t[w] if w >= 0 else dict(names=None, num_floors=None); cls = r.get('class'); r['class'] = cls
-            plots[b] = 1 + int((c[1] - o[1]) // PLOT) * 5 + int((c[0] - o[0]) // PLOT); h = A['bh'][b] / 20; m = marked.get(w); u, L, N = edges(q)
+            plots[b] = 1 + int((c[1] - o[1]) // PLOT) * 5 + int((c[0] - o[0]) // PLOT); h = A['bh'][b] / 20; m = marked.get(w); own = seen_homes.get(w); u, L, N = edges(q)
             party = [k for k in range(len(q)) if L[k] > 1 and any(x != w for x in tree.query(shapely.Point((q[k] + q[(k + 1) % len(q)]) / 2 + N[k] * .7), predicate='intersects'))]
             d, k = near_road(shapely.Point(c)); face = None; streets, doors = homes_on.get(w, ([], 0))
             for s in streets:                                                                      # the street in its address, not just the nearest one
@@ -156,11 +159,13 @@ def main():
                     for a, s in enumerate(names): signs.append(sign(s, q[e] + u[e] * L[e] * (a + .5) / len(names) - o, u[e], A['bz'][b] / 20 + min(h - .55, 4.3), min(L[e] / len(names) - 1, 9), .9, plots[b])); made['signs'] += 1
                 made[kind] += 1; continue
             # ---- a house ----
-            small = p.area < 60 or cls in ('garage', 'shed', 'carport'); x = rng.random(); tall = 1 if small else storeys(r, h)
+            small = p.area < 60 or cls in ('garage', 'shed', 'carport'); x = rng.random(); tall = own['floors'] if own else 1 if small else storeys(r, h)
             if tall > 1: h = 8 + (tall - 2) * 2.8 + rng.random() * .5 - .25; A['bh'][b] = round(h * 20); made[f'{tall} storeys'] += 1
             elif h > 5.6: h = 5.2; A['bh'][b] = 104
             A['bw'][b] = W0 + rng.choice(9, p=[.2, .27, .12, .1, .14, .04, .06, .02, .05]) if x < .9 else rng.choice([4, 5, 7]); A['bf'][b] = (R0 + rng.choice(8, p=[.3, .2, .16, .12, .1, .04, .04, .04])) if A['br'][b] else rng.choice([4, 5, 8, R0 + 5])
-            A['bs'][b] = (A['bs'][b] & 16); front, garage, gu, gw, door = -1, -1, 0, 0, 0
+            A['bs'][b] = (A['bs'][b] & 16)
+            if own: A['bw'][b], A['bf'][b], A['bs'][b] = info['walls'].index(own['wall']), info['roofs'].index(own['roof']), 16 * own['gable']; made['from street photos'] += 1
+            front, garage, gu, gw, door = -1, -1, 0, 0, 0
             if face is not None and d < 60:
                 score = (N @ face) * np.minimum(L, 9) * ~np.isin(np.arange(len(q)), party); score[(N @ face) < .5] = -1; front = int(np.argmax(score)) if score.max() > 1.5 else -1
             if front >= 0:
@@ -168,19 +173,23 @@ def main():
                 if small: garage, gw = front, min(L[front] - .5, want) if L[front] > 2.9 else 0; gu = L[front] / 2 - gw / 2
                 elif others and not small: garage = max(others, key=lambda e: L[e]); gw = min(want, L[garage] - .6); gw = gw if gw > 4.4 or gw < 2.8 else 2.7; gu = (L[garage] - gw) / 2
                 elif L[front] > gw + 6.5: garage = front; gw = want if L[front] > 12 else 2.7; gu = .5 if rng.random() < .5 else L[front] - gw - .5
+                if own:
+                    gw = min(abs(own['garage']), L[front] - 4); garage = front if gw > 2.2 else -1; gu = L[front] - gw - .5 if own['own'].get('far') else .5
                 if garage >= 0 and gw > 2.2:
                     a, e = q[garage] + u[garage] * gu, q[garage] + u[garage] * (gu + gw); mid = (a + e) / 2; ray = shapely.LineString([mid + N[garage] * .1, mid + N[garage] * 45]); best = None
                     for k2 in rt.query(ray, predicate='intersects'):
                         x = ray.intersection(lines_[k2]); dd = ray.project(x if x.geom_type == 'Point' else x.representative_point())
                         if best is None or dd < best[0]: best = (dd, road[k2][1] / 2)
                     ok = best and best[0] - best[1] > 2; quad = shapely.Polygon([a, e, e + N[garage] * (best[0] - best[1] + .4), a + N[garage] * (best[0] - best[1] + .4)]) if ok else None
+                    if own and not ok:                                                             # at the head of a court: slant towards the end of the road
+                        x = lines_[k].interpolate(lines_[k].project(shapely.Point(mid))); to_ = np.array([x.x, x.y]) - mid; to_ *= 1 - (road[k][1] / 2 - .4) / np.hypot(*to_); quad = shapely.Polygon([a, e, e + to_, a + to_]); ok = quad.is_valid
                     if ok and not any(G[x].intersection(quad).area > .6 for x in tree.query(quad)): drives.append(np.array(quad.exterior.coords)[:4]); made['drives'] += 1
-                    else: garage = -1 if not small else garage
+                    else: garage = -1 if not small and not own else garage
                 else: garage = -1
                 lo, hi = (0, L[front]) if garage != front else ((gu + gw, L[front]) if gu < 1 else (0, gu)); door = lo + (hi - lo) * (.24 + .5 * rng.random())
                 # a fence or hedge along the footpath, with gaps for the drive and the front path
                 ln, wide, kk, _ = road[k]
-                if not small and kk != 'service' and rng.random() < .72:
+                if rng.random() < .72 and not small and not own and kk != 'service':
                     s0 = ln.project(shapely.Point(c)); t0, t1 = [np.array(ln.interpolate(np.clip(s0 + s, 0, ln.length)).coords[0]) for s in (-.5, .5)]; tt = t1 - t0; tt /= max(np.hypot(*tt), 1e-6); nn = np.array([-tt[1], tt[0]]); nn *= np.sign(nn @ (c - (t0 + t1) / 2)) or 1
                     along = (q - c) @ tt; a, e = max(along.min() - 2.2, -11), min(along.max() + 2.2, 11); base = (t0 + t1) / 2 + nn * (wide / 2 + 4); fk = int(rng.choice(4, p=[.34, .34, .16, .16])); gate = (q[front] + u[front] * door - base) @ tt
                     for x0, x1 in ((a, min(gate - .8, e)), (max(gate + .8, a), e)):
@@ -193,7 +202,7 @@ def main():
                             if len(tree.query(fat, predicate='intersects')) or any(lines_[z].distance(s) < road[z][1] / 2 + 3.2 for z in rt.query(s.buffer(12))) or any(f.intersects(fat) for f in fence_tree[-60:]): continue
                             if s.distance(p) < 2: continue
                             fence_tree.append(s.buffer(.2)); fences.append((*(np.array(s.coords).reshape(-1) - np.tile(o, 2)), fk)); made['fences'] += 1
-            homes.append([b, front, garage, round(float(gu), 2), round(float(gw), 2), round(float(door), 2), int(small) | tall - 1 << 1, party]); made['houses'] += 1
+            homes.append([b, front, garage, round(float(gu), 2), round(float(gw), 2), round(float(door), 2), int(small) | tall - 1 << 1, party, *([own['own'] | dict(carport=int(own['garage'] < 0))] if own else [])]); made['houses'] += 1
         A['fd'] = plots
         if drives: A['yv'] = np.round((np.array(drives) - o).reshape(-1) * 20).clip(-32000, 32000).astype('<i2')
         if fences: f = np.array(fences); A['fv'] = np.round(f[:, :4].reshape(-1) * 20).astype('<i2'); A['fk'] = f[:, 4].astype('u1')
@@ -272,7 +281,7 @@ def build(m, g, plot, b, signs, o, ground):
     return out
 
 
-def WAY(s): return [np.array(dict(n=(0, 1), s=(0, -1), e=(1, 0), w=(-1, 0))[c]) for c in s]
+def WAY(s): return [np.array(c if isinstance(c, tuple) else dict(n=(0, 1), s=(0, -1), e=(1, 0), w=(-1, 0))[c]) for c in s]
 
 
 def far(changed, info):
