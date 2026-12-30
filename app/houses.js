@@ -84,18 +84,22 @@ const DOORS = [[108, 52, 44], [52, 66, 82], [70, 62, 54], [226, 224, 216], [44, 
 const GARAGES = [[224, 222, 214], [206, 200, 186], [120, 110, 98], [90, 94, 97], [150, 116, 84]];
 
 function house(m, d, look, x0, y0, rec, q, tris, rects) {
-  const [b, front, garage, gu, gw, door, how, blank] = rec, small = how & 1, tall = 1 + (how >> 1), r = dice(b * 131 + x0 * 7 + y0), n = q.length / 2;
+  const [b, front, garage, gu, gw, door, how, blank, own = {}] = rec, small = how & 1, tall = 1 + (how >> 1), r = dice(b * 131 + x0 * 7 + y0), n = q.length / 2;
   const z = d.bz[b] / 20, low = d.bl[b] / 20 - 0.6, h = d.bh[b] / 20, wall = look.walls[d.bw[b]], tile = look.roofs[d.bf[b]], gable = (d.bs[b] & 16) !== 0;
   const most = rects.reduce((s, p) => Math.max(s, p[3]), 0), slope = most ? Math.min(PITCH, 2.8 / most, h * 0.42 / most) : 0, eave = z + h - most * slope;
-  const brick = !small && wall[0] > wall[2] * 1.12 ? 1 : r() < 0.3 && !small ? 4 : 0, trim = r() < 0.7 ? TRIM : r() < 0.5 ? [88, 72, 60] : STEEL, light = trim === TRIM ? 0.85 : 0.2;
+  const brick = !small && wall[0] > wall[2] * 1.12 ? 1 : r() < 0.3 && !small ? 4 : 0, trim = ((t) => own.trim ? hexed(own.trim) : t)(r() < 0.7 ? TRIM : r() < 0.5 ? [88, 72, 60] : STEEL), light = trim === TRIM ? 0.85 : 0.2;
   const ground = (u, s) => { const p = s.at(u, 0, 0.3); return height(x0 + p[0], y0 + p[1]); };
   const floors = Math.max(1, Math.min(tall, Math.floor((eave - z) / 2.3))), step = (eave - z) / floors, upper = floors > 1 && r() < 0.35 ? (brick ? [226, 220, 206] : tone(wall, 0.85)) : wall;
   for (let k = 0; k < n; k++) {
     const e = (k + 1) % n, s = new Side(m, [q[k * 2], q[k * 2 + 1]], [q[e * 2], q[e * 2 + 1]]), L = s.L, holes = [], things = [];
     if (k === garage) {
-      const f = Math.max(Math.min(ground(gu, s), ground(gu + gw, s)), z - 2.5) - 0.02, t = Math.min(f + 2.25, eave - 0.15), c = GARAGES[Math.floor(r() * 5)];
-      holes.push([gu, gu + gw, f, t]);
-      things.push(() => { s.quad(gu, gu + gw, f, t, -0.11, c); for (let v = f + 0.55; v < t - 0.1; v += 0.55) s.quad(gu, gu + gw, v, v + 0.035, -0.1, tone(c, 0.72)); });
+      const f = Math.max(Math.min(ground(gu, s), ground(gu + gw, s)), z - 2.5) - 0.02, t = Math.min(f + 2.25, eave - 0.15), c = ((g) => own.gc ? hexed(own.gc) : g)(GARAGES[Math.floor(r() * 5)]);
+      if (own.carport) things.push(() => {
+        const top = Math.min(f + 2.5, eave - 0.05); s.box(gu, gu + gw, top, top + 0.2, 0, 5.4, trim);
+        for (const u of [gu + 0.1, gu + gw - 0.22]) for (const w of [2.6, 5.1]) s.box(u, u + 0.12, f - 0.4, top, w, w + 0.12, trim);
+      });
+      else holes.push([gu, gu + gw, f, t]);
+      if (!own.carport) things.push(() => { s.quad(gu, gu + gw, f, t, -0.11, c); for (let v = f + 0.55; v < t - 0.1; v += 0.55) s.quad(gu, gu + gw, v, v + 0.035, -0.1, tone(c, 0.72)); });
     }
     let doorAt = null;
     if (k === front && !small && door > 0.6 && door < L - 0.6) {
@@ -113,7 +117,7 @@ function house(m, d, look, x0, y0, rec, q, tris, rects) {
     }
     if (!blank.includes(k) && L > 1.5 && !small) for (let j = 0; j < floors; j++) {
       const base = z + step * j, room = step - 0.25, face = k === front, every = face ? 3.6 : 4.8, count = Math.max(1, Math.round((L - 0.6) / every)), bay = L / count;
-      const deck = j === 1 && face && L > 6 && r() < 0.45;
+      const deck = j === 1 && face && L > 6 && (own.deck ?? r() < 0.45);
       if (deck) {
         const u0 = 0.4, u1 = L - 0.4, out = 1.5; s.box(u0, u1, base - 0.18, base, 0, out, tone(trim, 0.95)); s.rail(u0, u1, base, 0, out, r() < 0.4 ? [170, 186, 190] : trim, r() < 0.4);
         for (const u of [u0 + 0.05, u1 - 0.17]) if (doorAt === null || Math.abs(u - door) > 0.8) s.box(u, u + 0.12, z - 1.5, base - 0.18, out - 0.2, out - 0.08, trim);
@@ -160,12 +164,12 @@ function house(m, d, look, x0, y0, rec, q, tris, rects) {
   }
   if (best && !small) {
     const { w, dd, c, W, R, P, up, dn } = best;
-    if (r() < 0.24 && dd > 3 && w > 4) {                                                             // solar panels on the side nearer north
+    if ((own.solar ?? r() < 0.24) && dd > 3 && w > 4) {                                                             // solar panels on the side nearer north
       const s = c >= 0 ? 1 : -1, cols = Math.min(6, Math.floor(R * 2 / 1.05)), at = (u, t) => P(u, s * W * (1 - t), dn + (up - dn) * t + 0.11);
       for (let row = 0; row < 2; row++) for (let k = 0; k < cols; k++) { const u = (k - cols / 2) * 1.05, t0 = 0.24 + row * 0.33; m.face([at(u, t0), at(u + 1, t0), at(u + 1, t0 + 0.31), at(u, t0 + 0.31)], [34, 44, 70]); }
     }
-    if (r() < 0.4 && w > 3.5) {                                                                      // a chimney
-      const u = (r() - 0.5) * w, v = dd * 0.45 * (r() < 0.5 ? -1 : 1), p = P(u, v, 0), s = new Side(m, [p[0] - 0.35, p[1] - 0.3], [p[0] + 0.35, p[1] - 0.3]); s.box(0, 0.7, eave - 0.2, up + 0.7, -0.6, 0, brick ? tone(wall, 0.92) : [150, 84, 62], 1); s.box(-0.05, 0.75, up + 0.7, up + 0.82, -0.65, 0.05, [120, 112, 104]); s.quad(0, 0.7, eave, up + 0.7, -0.6, wall, 1);
+    if ((own.chimney ?? r() < 0.4) && w > 3.5) {                                                                      // a chimney
+      const u = (r() - 0.5) * w, v = dd * 0.45 * (r() < 0.5 ? -1 : 1), p = P(u, v, 0), s = new Side(m, [p[0] - 0.35, p[1] - 0.3], [p[0] + 0.35, p[1] - 0.3]); s.box(0, 0.7, eave - 0.2, up + 0.7, -0.6, 0, own.chimney ? hexed(own.chimney) : brick ? tone(wall, 0.92) : [150, 84, 62], own.chimney ? brick : 1); s.box(-0.05, 0.75, up + 0.7, up + 0.82, -0.65, 0.05, [120, 112, 104]); s.quad(0, 0.7, eave, up + 0.7, -0.6, wall, 1);
     }
   }
 }
