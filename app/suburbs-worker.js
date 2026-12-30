@@ -38,13 +38,57 @@ function height(X, Y) {
   // the same two triangles per square that the ground is drawn with
   return u + v < 1 ? z[i] + (z[i + 1] - z[i]) * u + (z[i + n] - z[i]) * v : z[i + n + 1] + (z[i + n] - z[i + n + 1]) * (1 - u) + (z[i + 1] - z[i + n + 1]) * (1 - v);
 }
+
+// Everything stands on the height map as it is now, not as it was when the squares were made, so the ground can be
+// reshaped without making 1,300 squares again. Buildings sit level: at the ground in the middle, or up to 1.5 m
+// higher where the slope would bury the uphill side.
+function stand(X, Y, corners) {
+  const z = height(X, Y); let most = z, least = z;
+  for (let k = 0; k < corners.length; k += 2) { const h = height(corners[k], corners[k + 1]); most = Math.max(most, h); least = Math.min(least, h); }
+  return [Math.min(Math.max(z, most - 0.5), z + 1.5), least];
+}
+function settle(d, [ci, cj], level) {
+  const x0 = ci * 1000, y0 = cj * 1000, cm = (v) => Math.round(v * 20);
+  if (d.tk) { const n = d.tk.length; d.tz = Int16Array.from(d.tk, (_, k) => cm(height(x0 + d.tv[k] / 50, y0 + d.tv[n + k] / 50))); }
+  if (d.dk) { const z = look.decks[`${ci}_${cj}`]; if (z && z.length * 2 === d.dv.length) d.dz = z; }
+  if (d.ma) {
+    const n = d.ma.length; d.mz = new Int16Array(n); d.ml = new Int16Array(n);
+    for (let k = 0; k < n; k++) {
+      const x = x0 + d.mv[k] / 20, y = y0 + d.mv[n + k] / 20, a = d.ma[k] / 255 * Math.PI, c = Math.cos(a), s = Math.sin(a), w = d.ms[k] / 20, h = d.ms[n + k] / 20;
+      const [z, low] = stand(x, y, [[w, h], [w, -h], [-w, h], [-w, -h]].flatMap(([u, v]) => [x + u * c - v * s, y + u * s + v * c])); d.mz[k] = cm(z); d.ml[k] = cm(low);
+    }
+  }
+  if (!d.bn) return d;
+  const v = d.v = walk(d.bv), N = d.bn.length, was = d.bz || new Int16Array(N), z = new Int16Array(N), low = new Int16Array(N);
+  for (let b = 0, at = 0; b < N;) {
+    // a building with a courtyard is stored in pieces, one after another, that share one floor
+    let e = b, to = at; const same = (q) => was[q] === was[b] && d.bh[q] === d.bh[b] && (level === 'far' || (d.bw[q] === d.bw[b] && d.bf[q] === d.bf[b] && d.bs[q] === d.bs[b] && (!d.fd || d.fd[q] === d.fd[b])));
+    const from = at; to += d.bn[e++]; while (e < N && same(e) && beside(v, to, at, d.bn[b])) to += d.bn[e++];
+    const spots = []; let x = 0, y = 0;
+    for (let k = from; k < to; k++) { const X = x0 + v[k * 2], Y = y0 + v[k * 2 + 1]; spots.push(X, Y); x += X; y += Y; }
+    const [up, down] = stand(x / (to - from), y / (to - from), spots);
+    for (let q = b; q < e; q++) { z[q] = cm(up); low[q] = cm(down); }
+    b = e; at = to;
+  }
+  if (d.signs) for (const s of d.signs) {                              // signs hang on the wall they are nearest to
+    let best = 1e9, move = 0;
+    for (let b = 0, at = 0; b < N; at += d.bn[b++]) { if (d.fd && d.fd[b] !== s[10]) continue; for (let k = 0; k < d.bn[b]; k++) { const p = at + k, q = at + (k + 1) % d.bn[b], gap = apart(s[1], s[2], v[p * 2], v[p * 2 + 1], v[q * 2], v[q * 2 + 1]); if (gap < best) { best = gap; move = (z[b] - was[b]) / 20; } } }
+    s[3] += move;
+  }
+  d.bz = z; d.bl = low;
+  return d;
+}
+const apart = (x, y, ax, ay, bx, by) => { const dx = bx - ax, dy = by - ay, t = Math.min(1, Math.max(0, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(ax + dx * t - x, ay + dy * t - y); };
+// Whether a piece starting at one corner shares a corner with the piece before it.
+const beside = (v, at, from, n) => { for (let k = from; k < from + n; k++) if (Math.hypot(v[k * 2] - v[at * 2], v[k * 2 + 1] - v[at * 2 + 1]) < 60) return true; return false; };
+
 const post = (X, Y) => land.z[Math.round((Y + land.half) / S) * land.n + Math.round((X + land.half) / S)];
 
 const inHole = (X, Y) => { const [a, b, c, d] = look.hole; return X > a && X < c && Y > b && Y < d && !look.gaps.some((g) => X > g[0] && X < g[2] && Y > g[1] && Y < g[3]); };
 
 function terrain([ci, cj], coarse) {
   const x0 = ci * 1000, y0 = cj * 1000, [hx0, hy0, hx1, hy1] = look.hole, beside = x0 <= hx1 && x0 + 1000 >= hx0 && y0 <= hy1 && y0 + 1000 >= hy0;
-  const step = coarse && !beside ? 100 : S, n = 1000 / step, m = n + 1, pos = new Numbers(Float32Array), nor = new Numbers(Float32Array), uv = new Numbers(Float32Array), index = new Numbers(Uint32Array);
+  const step = coarse && !beside ? 50 : S, n = 1000 / step, m = n + 1, pos = new Numbers(Float32Array), nor = new Numbers(Float32Array), uv = new Numbers(Float32Array), index = new Numbers(Uint32Array);
   const put = (x, y, drop) => {
     const X = x0 + x, Y = y0 + y, dx = (height(X + step, Y) - height(X - step, Y)) / (2 * step), dy = (height(X, Y + step) - height(X, Y - step)) / (2 * step), l = Math.hypot(dx, dy, 1);
     pos.push(x, post(X, Y) - drop, -y); nor.push(-dx / l, 1 / l, dy / l); uv.push(x / 1000, y / 1000);
@@ -234,27 +278,30 @@ function trees(d) {
 
 function boxes(d) {
   if (!d.ma) return null;
-  const n = d.ma.length, spot = new Float32Array(n * 4), size = new Float32Array(n * 3), wall = new Uint8Array(n * 3), roof = new Uint8Array(n * 3);
+  const n = d.ma.length, spot = new Float32Array(n * 4), size = new Float32Array(n * 3), foot = new Float32Array(n), wall = new Uint8Array(n * 3), roof = new Uint8Array(n * 3);
   for (let k = 0; k < n; k++) {
-    spot.set([d.mv[k] / 20, d.mv[n + k] / 20, d.mz[k] / 20, d.mh[k] / 10], k * 4); size.set([d.ms[k] / 20, d.ms[n + k] / 20, d.ma[k] / 255 * Math.PI], k * 3);
+    spot.set([d.mv[k] / 20, d.mv[n + k] / 20, d.mz[k] / 20, d.mh[k] / 10], k * 4); foot[k] = d.ml[k] / 20 - 1; size.set([d.ms[k] / 20, d.ms[n + k] / 20, d.ma[k] / 255 * Math.PI], k * 3);
     wall.set(look.walls[d.mw[k]], k * 3); roof.set(look.roofs[d.mf[k]], k * 3);
   }
-  return { spot, size, wall, roof };
+  return { spot, size, foot, wall, roof };
 }
 
 // Whole street blocks as single shapes.
-function blocks(d) {
+function blocks(d, [ci, cj]) {
   if (!d.bn) return null;
-  const v = walk(d.bv), pos = new Numbers(Float32Array, 1 << 15), col = new Numbers(Uint8Array, 1 << 15);
+  const v = d.v, pos = new Numbers(Float32Array, 1 << 15), col = new Numbers(Uint8Array, 1 << 15);
   let at = 0, tri = 0;
   for (let b = 0; b < d.bn.length; b++) {
-    const n = d.bn[b], low = d.bl[b] / 20 - 2, top = d.bz[b] / 20 + d.bh[b] / 20, N = d.bn.length, wall = [0, 1, 2].map((i) => d.cw[i * N + b] * 0.88), tile = [0, 1, 2].map((i) => d.cf[i * N + b] * 0.75 + look.lot[i] * 0.22);
+    const n = d.bn[b], low = d.bl[b] / 20 - 3, h = d.bh[b] / 20, flat = d.bz[b] / 20 + h, houses = h < 10.5, N = d.bn.length, wall = [0, 1, 2].map((i) => d.cw[i * N + b] * 0.88), tile = [0, 1, 2].map((i) => d.cf[i * N + b] * 0.75 + look.lot[i] * 0.22);
+    // roofs of low houses step down a hill together; anything taller is level
+    const up = (p) => houses ? height(ci * 1000 + v[p * 2], cj * 1000 + v[p * 2 + 1]) + h : flat;
     for (let k = 0; k < n; k++) {
       const p = at + k, q = at + (k + 1) % n, A = [v[p * 2], -v[p * 2 + 1]], B = [v[q * 2], -v[q * 2 + 1]];
-      pos.push(A[0], low, A[1], B[0], low, B[1], B[0], top, B[1], A[0], low, A[1], B[0], top, B[1], A[0], top, A[1]);
+      const a = up(p), c = up(q);
+      pos.push(A[0], low, A[1], B[0], low, B[1], B[0], c, B[1], A[0], low, A[1], B[0], c, B[1], A[0], a, A[1]);
       for (let c = 0; c < 6; c++) col.push(...wall);
     }
-    for (let t = 0; t < d.bt[b] * 3; t++) { const q = at + d.bi[tri + t]; pos.push(v[q * 2], top, -v[q * 2 + 1]); col.push(...tile); }
+    for (let t = 0; t < d.bt[b] * 3; t++) { const q = at + d.bi[tri + t]; pos.push(v[q * 2], up(q), -v[q * 2 + 1]); col.push(...tile); }
     at += n; tri += d.bt[b] * 3;
   }
   return { pos: pos.done(), col: col.done() };
@@ -262,11 +309,12 @@ function blocks(d) {
 
 const JOBS = {
   near(d, cell) {
+    settle(d, cell);
     const s = streets(d, cell); let plots = null;
     if (d.fd) { kept.set(cell.join(), d); plots = [...new Set(d.fd)].filter((k) => k).map((k) => ({ k, always: d.always.includes(k), houses: houses(d, k) })); }
     return { plots, terrain: terrain(cell), ground: s.ground, roads: s.roads, bridges: bridges(d, cell), houses: houses(d), trees: trees(d), solid: d.no.slice() };
   },
-  mid(d, cell) { return { terrain: terrain(cell), boxes: boxes(d), trees: trees(d) }; },
+  mid(d, cell) { settle(d, cell); return { terrain: terrain(cell), boxes: boxes(d), trees: trees(d) }; },
   // One set of numbers for 4 km of country, with a note of which part belongs to which square.
   far(d, cells) {
     const grow = (list, Type) => { const out = new Type(list.reduce((n, a) => n + a.length, 0)); let at = 0; for (const a of list) { out.set(a, at); at += a.length; } return out; };
@@ -275,7 +323,7 @@ const JOBS = {
     for (const cell of cells) {
       const own = {}, tag = `${cell[0]}_${cell[1]}_`, [a, b] = [((cell[0] % 4) + 4) % 4, ((cell[1] % 4) + 4) % 4];
       for (const k in d) if (k.startsWith(tag)) own[k.slice(tag.length)] = d[k];
-      const t = terrain(cell, true), s = blocks(own), move = (p) => { for (let k = 0; k < p.length; k += 3) { p[k] += a * 1000; p[k + 2] -= b * 1000; } return p; };
+      const t = terrain(cell, true), s = blocks(settle(own, cell, 'far'), cell), move = (p) => { for (let k = 0; k < p.length; k += 3) { p[k] += a * 1000; p[k + 2] -= b * 1000; } return p; };
       for (let k = 0; k < t.uv.length; k += 2) { t.uv[k] = (t.uv[k] + a) / 4; t.uv[k + 1] = (t.uv[k + 1] + b) / 4; }
       parts.push({ land: [corners, t.index.length], built: s ? [tris, s.pos.length / 3] : null });
       land.pos.push(move(t.pos)); land.nor.push(t.nor); land.uv.push(t.uv); land.index.push(t.index.map((k) => k + points)); points += t.pos.length / 3; corners += t.index.length;

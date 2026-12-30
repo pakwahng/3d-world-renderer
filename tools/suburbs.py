@@ -10,6 +10,9 @@ from suburbs_land import *
 import mapbox_earcut as ec, collections, heapq, shutil, shapely.ops, shapely.geometry
 from multiprocessing import Pool
 from shapely.strtree import STRtree
+from scipy.sparse import csr_matrix
+from scipy.sparse.csgraph import connected_components
+from scipy.sparse.linalg import spsolve
 
 OUT = CITY + 'suburbs/'
 CELL = 1000
@@ -150,7 +153,17 @@ def load():
     wall = np.where(big, rng.choice([6, 7, 8, 11, 5], len(g)), np.where(h > 14, rng.choice([5, 6, 7, 8, 9, 11, 3], len(g)), rng.choice(12, len(g), p=[.2, .13, .09, .13, .1, .13, .05, .05, .02, .03, .04, .03])))
     cover_ = np.where(big, rng.choice([4, 5, 8, 8, 3], len(g)), np.where(h > 14, rng.choice([4, 5, 7, 8], len(g)), rng.choice(10, len(g), p=[.2, .12, .08, .16, .12, .08, .1, .06, .03, .05])))
     style = np.where(h < 9, 0, np.where(h < 26, 1, np.where(r < .4, 2, np.where(r < .75, 4, 3)))); blank = (((trade & ~shops & (area > 900)) | ((area > 2500) & ~shops)) & (h < 14)) | ((area < 350) & (h > 90)); style[blank | (shops & (h < 9))] = 1
-    return dict(half=half, T=T, banks=banks, g=g, c=c, h=h, area=area, wall=wall, roof=cover_, style=style, blank=blank, flat=(h > 10.5) | (area > 620) | trade | blank, done=done, r=r2, areas=areas)
+    return dict(half=half, T=T, banks=banks, wet=wet_at(areas, half), g=g, c=c, h=h, area=area, wall=wall, roof=cover_, style=style, blank=blank, flat=(h > 10.5) | (area > 620) | trade | blank, done=done, r=r2, areas=areas)
+
+
+def wet_at(areas, half):
+    """Whether a spot is water, on a 5 m grid."""
+    im = Image.new('1', (2 * int(half) // 5,) * 2, 0); d = ImageDraw.Draw(im)
+    for k, p in areas:
+        if k: continue
+        d.polygon([tuple(v) for v in (np.array(p.exterior.coords) + half) / 5], fill=1)
+        for h in p.interiors: d.polygon([tuple(v) for v in (np.array(h.coords) + half) / 5], fill=0)
+    m = np.array(im); return lambda x, y: bool(m[min(int((y + half) / 5), len(m) - 1), min(int((x + half) / 5), len(m) - 1)])
 
 
 def walls():
@@ -170,13 +183,91 @@ def drawn_mask():
 
 
 def lift_down(D, keep=False):
-    """The drawn city outside its paved streets stood on a few false hills. Bring those walls and trees to the ground."""
+    """The drawn city outside its paved streets came with the scan's ground, false hills and all. Bring those walls and trees to this one."""
     if keep: return np.frombuffer(unzip(CITY + 'drawn/trees.bin'), '<f4').reshape(-1, 7)
     b, n, q = walls(); q = q.copy(); x, y = (q[0] + q[2]) / 40, (q[1] + q[3]) / 40; out = ~shapely.contains_xy(HOLE, x, y); z = sample(D['T'], -D['half'], -D['half'], STEP, x, y)
-    low = out & (q[4] / 20 > z - .8) & (q[4] <= q[6] + 60); q[6][low] = np.round(z[low] * 20); q[4][low] = np.round(z[low] * 20 - 20); print('walls let down', int(low.sum()))
+    low = out & (q[4] <= q[6] + 60); q[6][low] = np.round(z[low] * 20); q[4][low] = np.round(z[low] * 20 - 20); print('walls put on the ground', int(low.sum()))
     open(CITY + 'drawn/buildings.bin', 'wb').write(gzip.compress(b[:16] + q.astype('<i4').tobytes() + b[16 + n * 28:], 9, mtime=0))
     t = np.frombuffer(unzip(CITY + 'drawn/trees.bin'), '<f4').reshape(-1, 7).copy(); out = ~shapely.contains_xy(HOLE, t[:, 0], t[:, 1]); t[out, 2] = sample(D['T'], -D['half'], -D['half'], STEP, t[out, 0], t[out, 1])
     open(CITY + 'drawn/trees.bin', 'wb').write(gzip.compress(t.astype('<f4').tobytes(), 9, mtime=0)); return t
+
+
+def spread(G, start, slope):
+    """The highest each point has to be, if a deck may fall away from the points in start by this slope and no faster."""
+    best = dict(start); heap = [(-z, p) for p, z in best.items()]; heapq.heapify(heap)
+    while heap:
+        z, p = heapq.heappop(heap); z = -z
+        if z < best[p]: continue
+        for q, d in G[p]:
+            if z - d * slope > best.get(q, -1e9): best[q] = z - d * slope; heapq.heappush(heap, (-best[q], q))
+    return best
+
+
+def bridge_heights(D, R, deck):
+    """A bridge runs from the ground at one end to the ground at the other, and rises only as far as it must to clear
+    the roads, railways and water it crosses."""
+    half = D['half']; key = lambda p: (round(p[0]), round(p[1])); G = collections.defaultdict(list); ground = {key(p) for r in R if not r['up'] for p in r['line'].coords}
+    land = lambda c, k: sample(D[k], -half, -half, STEP, c[:, 0], c[:, 1])
+    for r in deck:
+        r['line'] = shapely.segmentize(r['line'], 12); c = [key(p) for p in r['line'].coords]
+        for p in c: G[p]
+        for p, q in zip(c[:-1], c[1:]):
+            if p != q: d = np.hypot(p[0] - q[0], p[1] - q[1]); G[p].append((q, d)); G[q].append((p, d))
+    P = sorted(G); at = {p: k for k, p in enumerate(P)}; xy = np.array(P, float); bank, floor = land(xy, 'banks'), land(xy, 'T'); ends = np.array([p in ground for p in P])
+    high = centre_decks(xy); own = np.isfinite(high); bank = np.where(own, high - .1, bank); ends |= own                   # what the centre already draws
+    # straight from end to end: every point is the average of its neighbours
+    i, j, w = np.array([(at[p], at[q], 1 / max(d, .5)) for p in P for q, d in G[p]]).T; i, j = i.astype(int), j.astype(int); n = len(P); part = connected_components(csr_matrix((w, (i, j)), (n, n)))[1]; held = np.bincount(part, ends, part.max() + 1)[part] > 0
+    fix = ends | ~held; go = ~fix[i]; A = csr_matrix((np.r_[-w[go], np.where(fix, 1, np.bincount(i, w, n))], (np.r_[i[go], np.arange(n)], np.r_[j[go], np.arange(n)])), (n, n)); base = spsolve(A.tocsc(), np.where(fix, bank, 0)); base = np.where(held, base, bank + 6)
+    # what passes underneath
+    need = {}; tree = STRtree([r['line'] for r in R]); a, b = tree.query([r['line'] for r in deck], predicate='crosses')
+    def raise_(line, c, h):
+        q = np.array(line.coords); m = np.hypot(*(q - c).T); p = key(q[int(m.argmin())]); z = float(land(np.array([c]), 'T')[0]) + h
+        need[p] = max(need.get(p, -1e9), z)
+    for x, y in zip(a, b):
+        r, o = deck[x], R[y]
+        if o['up'] >= r['up']: continue
+        h = 6 * r['up'] + .5 if o['up'] else 7 if o['k'] >= 16 else 6 if o['k'] < 9 else 4
+        for g in getattr(r['line'].intersection(o['line']), 'geoms', [r['line'].intersection(o['line'])]):
+            if g.geom_type == 'Point': raise_(r['line'], np.array(g.coords[0]), h)
+    for p, z in zip(P, floor):
+        if D['wet'](*p): need[p] = max(need.get(p, -1e9), z + 2)
+    for r in deck:
+        if r['k'] < 2:
+            c = np.array(r['line'].coords)
+            for x, y, wide, high in TALL_DECK:
+                s = np.clip(1.5 - np.hypot(c[:, 0] - x, c[:, 1] - y) / wide, 0, 1); t = high * s * s * (3 - 2 * s)
+                for p, z, g in zip(c, t, land(c, 'banks')):
+                    if z > 6: need[key(p)] = max(need.get(key(p), -1e9), z + g)
+    up = spread(G, need, .03); low = spread(G, {p: -z for p, z, e in zip(P, bank, ends) if e}, .075)                         # no steeper than this from an end
+    z = np.array([min(max(h, up.get(p, -1e9), f + .3), -low[p] if p in low else 1e9) for p, h, f in zip(P, base, floor)]); z = np.where(ends, bank, z)
+    m = np.bincount(i, minlength=n)
+    for _ in range(4): z = np.where(ends, z, .5 * z + .5 * np.bincount(i, z[j], n) / np.maximum(m, 1))                          # ease the kinks
+    for r in deck: r['z'] = np.round([z[at[key(p)]] + .1 for p in r['line'].coords], 2)
+    print('bridge points', n, 'ends', int(ends.sum()), 'steepest, %:', np.percentile(np.abs(z[i] - z[j]) * w * 100, [50, 95, 99]).round(1))
+
+
+def centre_decks(xy):
+    """Heights of the bridges that tools/centre_ground.py made, where there is one."""
+    if not os.path.exists(CITY + 'bridges.bin'): return np.full(len(xy), np.nan)
+    b = unzip(CITY + 'bridges.bin'); size = struct.unpack('<I', b[:4])[0]; A = json.loads(b[4:4 + size])['a']; get = lambda k: np.frombuffer(b, '<' + A[k][0], A[k][2], 4 + size + A[k][1]); g = json.load(open(CITY + 'city.json'))['ground']; cols, rows = g['width'] // g['step'], g['height'] // g['step']
+    H = np.full(cols * rows, np.nan); runs = get('runs').reshape(-1, 2); H[np.concatenate([np.arange(a, a + n) for a, n in runs])] = get('high') / 20; c, r = [np.floor((xy[:, k] - g[w]) / g['step']).astype(int) for k, w in ((0, 'west'), (1, 'south'))]; ok = (c >= 0) & (r >= 0) & (c < cols) & (r < rows)
+    out = np.full(len(xy), np.nan); out[ok] = H[r[ok] * cols + c[ok]]; return out
+
+
+def save_decks(D):
+    """One small file with the height of every bridge, so the ground can change without making the squares again."""
+    out = {}; at = {(r['k'], *np.round(np.array(r['line'].coords)[[0, -1]] * 4).astype(int).reshape(-1), len(r['line'].coords)): r['z'] for r in D['roads'] if r['up']}; lost = 0
+    for f in sorted(os.listdir(OUT + 'near')):
+        i, j = map(int, f[:-4].split('_')); b = unzip(OUT + 'near/' + f); size = struct.unpack('<I', b[:4])[0]; A = json.loads(b[4:4 + size])['a']
+        if 'dk' not in A: continue
+        get = lambda k: np.frombuffer(b, '<' + A[k][0], A[k][2], 4 + size + A[k][1]); v = get('dv').reshape(2, -1).T / 20 + [i * CELL, j * CELL]; zs = []; n = 0
+        for k, c in zip(get('dk'), get('dc')):
+            q = np.round(v[[n, n + c - 1]] * 4).astype(int).reshape(-1); z = at.get((int(k), *q, int(c)))
+            if z is None: z = next((h for (k_, *e, c_), h in at.items() if k_ == k and c_ == c and np.abs(np.array(e) - q).max() < 2), None)
+            if z is None: lost += 1; z = get('dz')[n:n + c] / 20
+            zs.append(z); n += c
+        out[f[:-4]] = np.round(np.concatenate(zs) * 20).astype('<i2')
+    print('bridge heights KB', pack(OUT + 'decks.bin', out) // 1000, 'squares', len(out), 'bridges not found', lost)
 
 
 def lines(D):
@@ -202,27 +293,7 @@ def lines(D):
             if v - u < 1e-6: continue
             p = shapely.ops.substring(s, u, v, normalized=True)
             if p.geom_type == 'LineString' and p.length > .3: R.append(dict(k=KINDS.index(k), w=w, one=one, name=name, line=p, up=up if any(x <= u + 1e-6 and y >= v - 1e-6 for x, y in cut) else 0))
-    # how far each bridge point is from solid ground, along the bridge
-    key = lambda p: (round(p[0]), round(p[1])); ground = set(); G = collections.defaultdict(list)
-    for r in R:
-        if not r['up']: ground |= {key(p) for p in r['line'].coords}
-    deck = [r for r in R if r['up']]
-    for r in deck:
-        r['line'] = shapely.segmentize(r['line'], 12); c = [key(p) for p in r['line'].coords]
-        for p, q in zip(c[:-1], c[1:]):
-            if p != q: d = np.hypot(p[0] - q[0], p[1] - q[1]); G[p].append((q, d)); G[q].append((p, d))
-    dist = {p: 0. for p in G if p in ground}; heap = [(0., p) for p in dist]; heapq.heapify(heap)
-    while heap:
-        d, p = heapq.heappop(heap)
-        if d > dist.get(p, 1e9): continue
-        for q, e in G[p]:
-            if d + e < dist.get(q, 1e9): dist[q] = d + e; heapq.heappush(heap, (d + e, q))
-    for r in deck:
-        c = np.array(r['line'].coords); d = np.array([dist.get(key(p), 40.) for p in c]); H = np.full(len(c), 6. * r['up'])
-        if r['k'] < 2:
-            for x, y, wide, high in TALL_DECK: s = np.clip(1.5 - np.hypot(c[:, 0] - x, c[:, 1] - y) / wide, 0, 1); H = H + (high - 6 * r['up']) * s * s * (3 - 2 * s)
-        z = sample(D['banks'], -half, -half, STEP, c[:, 0], c[:, 1])
-        s = np.clip(d * .055, 0, H); s = np.where(s > H - 1.5, H - 1.5 * np.exp(-(s - H + 1.5) / 1.5), s); r['z'] = np.round(z + s + .1, 2)
+    deck = [r for r in R if r['up']]; bridge_heights(D, R, deck)
     joins = [spot[k] for k, v in meet.items() if v >= 1.5]; print('roads', len(R), 'of them on bridges', len(deck)); return R, np.array(joins)
 
 
@@ -386,7 +457,8 @@ def main():
         im.save(f'{OUT}far/{a}_{b}.webp', quality=78, method=6); fs += pack(f'{OUT}far/{a}_{b}.bin', arr)
     if some:
         info = json.load(open(OUT + 'index.json')); info.update(hole=PAVED, gaps=GAPS, cells=sorted([*c] for c in {*map(tuple, info['cells']), *(g['ij'] for g in got)}))
-        json.dump(info, open(OUT + 'index.json', 'w'), separators=(',', ':'), ensure_ascii=False); print('squares made again', [(g['ij'], g['n']) for g in got]); return
+        json.dump(info, open(OUT + 'index.json', 'w'), separators=(',', ':'), ensure_ascii=False); print('squares made again', [(g['ij'], g['n']) for g in got]); save_decks(D); return
+    save_decks(D)
     # suburb names, at a point inside each
     hoods = []
     t = pq.read_table(RAW + 'division_area.parquet', columns=['geometry', 'names', 'subtype', 'class'])

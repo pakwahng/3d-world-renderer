@@ -1,7 +1,8 @@
 """Suburbs, step 1. One height grid for everything outside the surveyed centre, 25 m between points.
 
-The satellite height model sees roofs and treetops, so it is opened (small humps removed) and then
-pulled onto the ground levels the council measured at each building. World metres: x east, y north,
+The ground comes from Geoscience Australia's laser survey, and from Victoria's 1 to 5 m contours where that stops.
+The few places with neither use the satellite height model, which sees roofs and treetops, so it is opened (small
+humps removed) and pulled onto the ground levels the council measured at each building. World metres: x east, y north,
 from the city's centre. Usage: python tools/suburbs_land.py [radius in metres]
 """
 from common import *
@@ -38,6 +39,32 @@ def water_shapes():
         for p in getattr(shapely.from_wkb(r['geometry']), 'geoms', [shapely.from_wkb(r['geometry'])]):
             if p.geom_type == 'Polygon': out.append(p)
     return out
+
+
+def fill(z, known, rounds=60):
+    """The smoothest surface through the known points, worked out coarse to fine."""
+    if min(z.shape) > 24:
+        h, w = z.shape; pad = ((0, h % 2), (0, w % 2)); a, k = np.pad(np.where(known, z, 0), pad), np.pad(known.astype('f4'), pad)
+        a, k = [v.reshape(v.shape[0] // 2, 2, v.shape[1] // 2, 2).sum((1, 3)) for v in (a, k)]
+        up = fill(a / np.maximum(k, 1), k > 0, rounds); up = nd.zoom(up, 2, order=1, grid_mode=True, mode='nearest')[:h, :w]; z = np.where(known, z, up)
+    else: z = np.where(known, z, z[known].mean() if known.any() else 0)
+    z = z.astype('f4'); k = np.array([[0, .25, 0], [.25, 0, .25], [0, .25, 0]], 'f4')
+    for _ in range(rounds): z = np.where(known, z, nd.correlate(z, k, mode='nearest'))
+    return z
+
+
+def surveyed(half, base):
+    """Measured bare ground on the 25 m grid: the laser survey first, then contours, then the satellite model far from both."""
+    n = 4 * half // STEP + 1; ax = np.arange(n) * STEP / 2 - half; X, Y = np.meshgrid(ax, ax); lon, lat = Transformer.from_crs(28355, 4283, always_xy=True).transform(X + 319000 + OX, Y + 5813000 + OY)
+    L = np.load(RAW + 'lidar.npz'); z = L['z']; ok = np.isfinite(z); at = [(float(L['north']) - lat) / float(L['each']) - .5, (lon - float(L['west'])) / float(L['each']) - .5]
+    w = nd.uniform_filter(ok.astype('f4'), 3); a = nd.uniform_filter(np.where(ok, z, 0), 3); part = nd.map_coordinates(w, at, order=1); F = nd.map_coordinates(a, at, order=1) / np.maximum(part, .01); laser = part > .5
+    p = np.load(RAW + 'contours.npz')['p']; q = world(p); c = np.round((q + half) / STEP * 2).astype(int); ok = ((c >= 0) & (c < n)).all(1); c = c[ok, 1] * n + c[ok, 0]
+    m = np.bincount(c, minlength=n * n).reshape(n, n); s = np.bincount(c, p[ok, 2], n * n).reshape(n, n) / np.maximum(m, 1); lines = (m > 0) & ~laser; F = np.where(laser, F, s)
+    known = laser | lines; far = nd.distance_transform_edt(~known) * STEP / 2 > 600; sat = nd.zoom(base, (n / len(base),) * 2, order=1)
+    print('ground from the laser survey, contours and satellite, %:', *(np.round(100 * v.mean(), 1) for v in (laser, ~laser & ~far, far)))
+    both = lines & nd.binary_dilation(laser, iterations=2); near = fill(np.where(laser, F, 0), laser, 5); print('contours against the laser survey where they meet, m:', np.percentile((s - near)[both], [5, 50, 95]).round(2))
+    F = fill(np.where(known, F, sat), known | far); soft = nd.gaussian_filter(F, 1.6); F = np.where(laser, nd.gaussian_filter(F, .7), soft)
+    return F[::2, ::2]
 
 
 def level_gaps(T, half):
@@ -90,23 +117,23 @@ def main():
         a, b = nd.gaussian_filter(s, sig), nd.gaussian_filter(k, sig); w = b / (b + trust / sig ** 2 * 2); add = add * (1 - w) + w * a / np.maximum(b, 1e-12)
     T = low + add
     left = np.abs(lev[ok] - sample(T, -half, -half, STEP, p[:, 0], p[:, 1])); print('left over after fitting, median and 95th:', np.percentile(left, [50, 95]).round(2))
-    # inside the drawn city use its own ground, unless a roof was mistaken for a hill there
+    T = surveyed(half, T); left = np.abs(lev[ok] - sample(T, -half, -half, STEP, p[:, 0], p[:, 1])); print('the survey against the council, median and 95th:', np.percentile(left, [50, 95]).round(2))
+    # the paved centre has finer ground of its own
     info = json.load(open(CITY + 'city.json'))['ground']; cols, rows = info['width'] // info['step'], info['height'] // info['step']
     G = np.cumsum(np.frombuffer(unzip(CITY + 'ground.bin'), '<i2').reshape(rows, cols), 1, dtype='i2') / 20
-    inside = (X > info['west'] + 5) & (X < info['west'] + info['width'] - 5) & (Y > info['south'] + 5) & (Y < info['south'] + info['height'] - 5)
     C = sample(G, info['west'] + 1, info['south'] + 1, info['step'], X, Y)
     paved = (X >= PAVED[0]) & (X <= PAVED[2]) & (Y >= PAVED[1]) & (Y <= PAVED[3])
-    good = paved | (inside & (np.abs(C - T) < 4)); hold = nd.distance_transform_edt(good | ~inside) > 0
-    w = np.clip(nd.gaussian_filter((good & ~nd.binary_dilation(hold & ~paved, iterations=2)).astype(float), 1.5) * 2 - 1, 0, 1); w[paved] = 1
-    ring = nd.distance_transform_edt(~paved); w = np.where(ring <= 1.5, np.maximum(w, 1), w)
-    T = T * (1 - w) + C * w
+    # and meets the ground outside without a step
+    ring, ix = nd.distance_transform_edt(~paved, return_indices=True); T = T + (C - T)[tuple(ix)] * np.clip(1 - ring / 8, 0, 1)
     level_gaps(T, half)
     # flat water, with the bank's level carried across for bridges to start from
     dry = np.ones((n, n), bool)
     for m in lakes: dry.flat[m] = False
     ix = nd.distance_transform_edt(~dry, return_distances=False, return_indices=True); banks = nd.gaussian_filter(np.where(dry, T, T[tuple(ix)]), 1.5); banks = np.where(dry, T, banks)
+    valley = nd.gaussian_filter(nd.minimum_filter(T, 3), 1)
     for m in sorted(lakes, key=lambda m: -len(m)):
-        z = np.percentile(T.flat[m], 20); z = 0.3 if z < 2.2 else z; T.flat[m[~paved.flat[m]]] = z
+        lo, z, hi = np.percentile(T.flat[m], [10, 20, 90]); sea = z < 1.2 and (hi < 4 or len(m) * STEP ** 2 > 3e6); z = 0.3 if sea else z; m = m[~paved.flat[m]]
+        T.flat[m] = np.minimum(T.flat[m], valley.flat[m]) if hi - lo > 2.5 and not sea else z                           # a river falls on its way, a lake does not
     print('heights', T.min().round(1), T.max().round(1), 'grid', n)
     np.savez(RAW + 'land.npz', T=T.astype('f4'), banks=banks.astype('f4'), top=top.astype('f4'), half=half)
     os.makedirs(CITY + 'suburbs', exist_ok=True)

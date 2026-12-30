@@ -68,6 +68,7 @@ async function start() {
   const memory = (key, value) => { try { return value === undefined ? localStorage.getItem(key) : localStorage.setItem(key, value); } catch { return null; } };
   const tiles = new DrawnCity(renderer, scene, base, index, touch, ground, city.suburbs);
   tiles.light(sun);
+  if (ground.bridges) scene.add(ground.bridges);
   // Shaded fronts still need some light from one side, or their detail goes flat.
   const fill = new THREE.DirectionalLight(0xbfd4ea, 0.75);
   fill.position.set(-0.75, 0.45, 0.6);
