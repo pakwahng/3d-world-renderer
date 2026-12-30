@@ -105,7 +105,7 @@ def main():
     rail = [p for p in polys(shapely.union_all(track).buffer(1.2).buffer(-1.2).simplify(.3)) if p.area > 60] if track else []; tz = np.vstack(height_at) if track else np.zeros((0, 3))
     def rail_z(x, y): return nd_nearest(tz, x, y)
     # ---- the new ground ----
-    w = np.clip((d - .2) / .5, 0, 1); w = w * w * (3 - 2 * w); keep = np.any([box(X, Y, b) for b in KEEP], 0); 
+    w = np.clip((d - .2) / .5, 0, 1); w = w * w * (3 - 2 * w); keep = np.any([box(X, Y, b) for b in KEEP], 0);
     for r in near:
         for n, b in KEEP_STREETS:
             if r['name'] == n: keep |= shapely.contains_xy(r['line'].buffer(r['w'] / 2 + 4), X, Y) & box(X, Y, b)
