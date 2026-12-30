@@ -186,7 +186,8 @@ export class Drive {
 
   settle(k) {
     const { car, ground } = this, p = car.position, s = Math.sin(this.heading), c = -Math.cos(this.heading);
-    const at = (f, r) => ground.heightAt(p.x + s * f - c * r, p.z + c * f + s * r, p.y);
+    const mid = ground.heightAt(p.x, p.z, p.y);
+    const at = (f, r) => { const h = ground.heightAt(p.x + s * f - c * r, p.z + c * f + s * r, p.y); return h < mid - 1.2 ? mid : h; };      // a wheel by the edge of a bridge
     const front = (at(1.4, -0.8) + at(1.4, 0.8)) / 2, back = (at(-1.4, -0.8) + at(-1.4, 0.8)) / 2;
     const left = (at(1.4, -0.8) + at(-1.4, -0.8)) / 2, right = (at(1.4, 0.8) + at(-1.4, 0.8)) / 2;
     p.y += ((front + back) / 2 + 0.03 - p.y) * k;

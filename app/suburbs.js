@@ -35,9 +35,9 @@ const PICTURE = (map) => lit({
 }).material;
 
 const BOXES = () => lit({
-  vertex: 'attribute vec4 spot; attribute vec3 size; attribute vec3 wall; attribute vec3 roof;', vars: 'varying vec3 vWall; varying vec3 vRoof;', carry: 'vWall = wall; vRoof = roof;',
+  vertex: 'attribute vec4 spot; attribute vec3 size; attribute float foot; attribute vec3 wall; attribute vec3 roof;', vars: 'varying vec3 vWall; varying vec3 vRoof;', carry: 'vWall = wall; vRoof = roof;',
   turn: 'vec2 way = vec2(cos(size.z), sin(size.z)); vec3 objectNormal = vec3(normal.x * way.x + normal.z * way.y, normal.y, -normal.x * way.y + normal.z * way.x);',
-  place: 'vec2 way2 = vec2(cos(size.z), sin(size.z)), at = position.xz * size.xy * 2.0; vec3 transformed = vec3(spot.x + at.x * way2.x + at.y * way2.y, spot.z + (position.y > 0.0 ? spot.w : -1.5), -spot.y - at.x * way2.y + at.y * way2.x);',
+  place: 'vec2 way2 = vec2(cos(size.z), sin(size.z)), at = position.xz * size.xy * 2.0; vec3 transformed = vec3(spot.x + at.x * way2.x + at.y * way2.y, position.y > 0.0 ? spot.z + spot.w : foot, -spot.y - at.x * way2.y + at.y * way2.x);',
   body: 'vec3 c = vFace.y > 0.5 ? vRoof : vWall * 0.88; diffuseColor.rgb = c * c;',
 });
 
@@ -56,12 +56,12 @@ const SKIN = () => lit({
 
 export class Suburbs {
   static async load(scene, base, tiles, small) {
-    const at = `${base}suburbs/`, [res, buf] = await Promise.all([fetch(`${at}index.json`), unzip(`${at}land.bin`)]);
+    const at = `${base}suburbs/`, [res, buf, spans] = await Promise.all([fetch(`${at}index.json`), unzip(`${at}land.bin`), unzip(`${at}decks.bin`)]);
     if (!res.ok) throw new Error(`suburbs/index.json returned ${res.status}`);
-    return new Suburbs(scene, at, await res.json(), buf, tiles, small);
+    return new Suburbs(scene, at, await res.json(), buf, spans, tiles, small);
   }
 
-  constructor(scene, base, info, buf, tiles, small) {
+  constructor(scene, base, info, buf, spans, tiles, small) {
     Object.assign(this, { base, info, tiles, small, reach: info.reach, jobs: new Map(), next: 0, running: 0, view: 5000, changed: false });
     const n = new DataView(buf).getUint32(0, true), q = new Uint8Array(buf, 8), z = new Float32Array(n * n), above = new Int32Array(n);
     // each height is stored as its difference from what the three neighbours before it suggest
@@ -77,7 +77,10 @@ export class Suburbs {
       if (!this.regions.has(key)) this.regions.set(key, { key, a, b, cells: [], set: null, asked: false });
       c.region = this.regions.get(key); c.region.cells.push(c);
     }
-    const look = { hole: info.hole, gaps: info.gaps || [], walls: info.walls.map(hex), roofs: info.roofs.map(hex), paint: info.paint, lot: info.lot };
+    // how high each bridge stands, square by square
+    const size = new DataView(spans).getUint32(0, true), decks = {};
+    for (const [k, [, at, count]] of Object.entries(JSON.parse(new TextDecoder().decode(new Uint8Array(spans, 4, size))).a)) decks[k] = new Int16Array(spans, 4 + size + at, count);
+    const look = { decks, hole: info.hole, gaps: info.gaps || [], walls: info.walls.map(hex), roofs: info.roofs.map(hex), paint: info.paint, lot: info.lot };
     this.workers = Array.from({ length: small ? 1 : 2 }, () => {
       const w = new Worker(new URL('./suburbs-worker.js', import.meta.url));
       w.postMessage({ land: this.land, look });
@@ -209,7 +212,7 @@ export class Suburbs {
     if (d.boxes) {
       const b = d.boxes, g = new THREE.InstancedBufferGeometry();
       g.index = this.box.index; g.setAttribute('position', this.box.attributes.position); g.setAttribute('normal', this.box.attributes.normal);
-      for (const [k, size, norm] of [['spot', 4], ['size', 3], ['wall', 3, true], ['roof', 3, true]]) g.setAttribute(k, new THREE.InstancedBufferAttribute(b[k], size, !!norm));
+      for (const [k, size, norm] of [['spot', 4], ['size', 3], ['foot', 1], ['wall', 3, true], ['roof', 3, true]]) g.setAttribute(k, new THREE.InstancedBufferAttribute(b[k], size, !!norm));
       g.instanceCount = b.spot.length / 4;
       this.mesh(set, g, this.ink.box, { casts: true, sphere: this.around(cell) }).customDepthMaterial = this.ink.boxShade;
     }

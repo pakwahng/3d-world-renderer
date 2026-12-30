@@ -74,7 +74,9 @@ Until 29/12/2026 the site also offered the council's 2018 textured mesh as a sec
 | Which street each Doncaster house faces | G-NAF © Geoscape Australia, through Overture Maps addresses, 2026-12-16 release | Open G-NAF End User Licence Agreement |
 | Some of Doncaster's houses | Mapillary street photos by mander, May 2022, used as a reference | CC BY-SA 4.0 |
 | Shop names, and the reference for Doncaster's larger buildings | Overture Maps places, 2026-12-16 release; aerial photos by Bob Tan, April 2023 | CDLA Permissive 2.0; CC BY 4.0 |
-| Ground heights outside the centre | Copernicus DEM GLO-30, fitted to the council's ground levels | Copernicus licence, credit required |
+| Ground heights, wherever it reaches | Geoscience Australia, Digital Elevation Model of Australia derived from LiDAR, 5 metre grid | CC BY 4.0 |
+| Ground heights where the laser survey stops | State of Victoria (Department of Transport and Planning), Vicmap Elevation 1 to 5 metre contours | CC BY 4.0 |
+| Ground heights where neither reaches | Copernicus DEM GLO-30, fitted to the council's ground levels | Copernicus licence, credit required |
 
 The council data was cropped, simplified and combined:
 
@@ -105,11 +107,18 @@ python tools/suburbs.py 20000
 python tools/doncaster.py
 python tools/level_roads.py
 node tools/clear_walls.cjs http://localhost:8000/
+python tools/centre_ground.py
+python tools/suburbs_heights.py
 ```
 
-The last one needs Playwright and the site being served from this folder. It opens the viewer and clears every solid spot in the centre where nothing is drawn.
+`clear_walls.cjs` needs Playwright and the site being served from this folder. It opens the viewer and clears every solid spot in the centre where nothing is drawn.
 
 The number is the radius in metres. The suburbs steps take about ten minutes once the data is down, and also settle a few walls and trees in `drawn/` onto the ground, so run them after `index_city.py`. To make only a few squares again, name them after the radius: `python tools/suburbs.py 20000 0_0,0_1`. A corner of the centre in Fitzroy is outside the council's survey, so the suburbs draw it (`GAPS` in `tools/suburbs_land.py`, and `gaps` in `city.json`).
+
+### Ground heights
+
+- `suburbs/land.bin` holds the ground outside the centre every 25 metres. Buildings and trees take their height from it in the viewer, so it can change without making the squares again: run `suburbs_land.py`, then `suburbs_heights.py`, which also remakes the bridges (`suburbs/decks.bin`).
+- `centre_ground.py` puts the paved centre on the laser survey. The scan had taken roofs, overpasses and railway viaducts for hills. Streets that really are bridges (`RAISED`) become decks with room underneath (`bridges.bin`). Places the survey gets wrong are listed in `KEEP` and `KEEP_STREETS`. Run it once on a fresh build: its input is the ground as `level_roads.py` leaves it. It also reads an older `ground.bin` from git history to find the viaduct's height, so it needs a full clone.
 
 ## Adding a city
 

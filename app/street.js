@@ -119,20 +119,49 @@ export async function loadRails(base) {
 // Heights, walls and street names: what the car and the walker feel.
 export class Ground {
   static async load(base, info) {
-    const [heights, walls, roads] = await Promise.all([
+    const [heights, walls, roads, decks] = await Promise.all([
       unzip(`${base}ground.bin`), unzip(`${base}walls.bin`), fetch(`${base}roads.json`).then((r) => r.json()),
+      info.bridges ? unzip(`${base}bridges.bin`) : null,
     ]);
-    return new Ground(info, new Int16Array(heights), new Uint8Array(walls), roads.roads);
+    return new Ground(info, new Int16Array(heights), new Uint8Array(walls), roads.roads, decks);
   }
 
-  constructor({ west, south, width, height, step, streets }, h, walls, roads) {
+  constructor({ west, south, width, height, step, streets }, h, walls, roads, decks) {
     Object.assign(this, { west, south, width, height, step, streets, h, walls, roads });
     this.cols = width / step;
     this.rows = height / step;
     for (let r = 0; r < this.rows; r++) for (let c = 1; c < this.cols; c++) h[r * this.cols + c] += h[r * this.cols + c - 1];
+    if (decks) this.span(decks);
     this.gaps = [];                                                      // corners of the centre that the council's survey leaves to the suburbs
     this.grid = new Map();
     this.learn(0);
+  }
+
+  // Streets and railways on bridges: a second height over some spots, and the shapes to draw.
+  span(buf) {
+    const size = new DataView(buf).getUint32(0, true), { a } = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, size))), get = (k, Type) => new Type(buf, 4 + size + a[k][1], a[k][2]);
+    this.high = new Int16Array(this.cols * this.rows).fill(-32768);
+    const runs = get('runs', Uint32Array), high = get('high', Int16Array);
+    for (let k = 0, at = 0; k < runs.length; at += runs[k + 1], k += 2) this.high.set(high.subarray(at, at + runs[k + 1]), runs[k]);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(get('pos', Float32Array), 3));
+    g.setAttribute('color', new THREE.BufferAttribute(get('col', Uint8Array).map((c) => (c / 255) ** 2 * 255), 3, true));
+    g.setIndex(new THREE.BufferAttribute(get('index', Uint32Array), 1));
+    this.bridges = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide }));
+    this.bridges.castShadow = this.bridges.receiveShadow = true;
+  }
+
+  // The bridge at a spot, unless it is over the head of someone at y.
+  deck(x, z, y) {
+    if (!this.high) return null;
+    const fx = (x - this.west) / this.step, fy = (-z - this.south) / this.step, c = Math.floor(fx), r = Math.floor(fy), H = this.high;
+    if (c < 1 || r < 1 || c > this.cols - 2 || r > this.rows - 2 || H[r * this.cols + c] === -32768) return null;
+    // between the squares around it that are on the bridge too
+    const i = Math.floor(fx - 0.5), j = Math.floor(fy - 0.5), u = fx - 0.5 - i, v = fy - 0.5 - j;
+    let h = 0, w = 0;
+    for (const [a, b, k] of [[i, j, (1 - u) * (1 - v)], [i + 1, j, u * (1 - v)], [i, j + 1, (1 - u) * v], [i + 1, j + 1, u * v]]) { const q = H[b * this.cols + a]; if (q !== -32768) { h += q * k; w += k; } }
+    h /= 20 * w;
+    return y !== undefined && h > y + 1.5 ? null : h;
   }
 
   learn(from) {
@@ -156,7 +185,7 @@ export class Ground {
 
   // Someone standing at y may be on a bridge, with more ground below.
   heightAt(x, z, y) {
-    return this.suburbs && !this.paved(x, z) ? this.suburbs.heightAt(x, z, y) : this.own(x, z);
+    return this.suburbs && !this.paved(x, z) ? this.suburbs.heightAt(x, z, y) : this.deck(x, z, y) ?? this.own(x, z);
   }
 
   // World coordinates throughout: x east, z south.
@@ -178,6 +207,9 @@ export class Ground {
   blocked(x, z, y) {
     if (this.suburbs && !this.paved(x, z)) return this.suburbs.blocked(x, z, y);
     if (!this.paved(x, z)) return true;
+    if (this.high && y !== undefined) {
+      if (this.deck(x, z, y) !== null) { if (y > this.own(x, z) + 1.5) return false; } else if (y - this.own(x, z) > 2.5) return true;      // the edge of a bridge
+    }
     const c = Math.floor(x - this.west), r = Math.floor(-z - this.south);
     if (c < 0 || r < 0 || c >= this.width || r >= this.height) return true;
     return (this.walls[r * (this.width >> 3) + (c >> 3)] >> (c & 7) & 1) === 1;
