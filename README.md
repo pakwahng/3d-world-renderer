@@ -49,6 +49,8 @@ Heights come from the map, the council's survey, the number of storeys, or (for 
 
 Doncaster is drawn more closely than the other suburbs. `tools/doncaster.py` adds to the squares that `suburbs.py` made: which wall of each house faces the street, where its garage, drive and front fence go, gardens, and shop names from the map. `app/houses.js` turns that into walls with cut-in windows, one front door a house, tiled roofs, balconies and shopfronts, 200 m at a time, when you are within about 340 m (230 m on phones), and frees them again when you leave.
 
+- Houses face the street in their address, from the national address file. The addresses themselves are not stored on the site.
+- Storeys come from the map where it records them. Elsewhere they are estimated from satellite heights, which read low, so a house over 4.8 m is drawn with two. Some of those will be wrong.
 - 46 larger buildings, such as Westfield and the Doncaster Hill towers, are described by hand in `tools/doncaster_marks.py`, read by eye from four aerial photos taken by Bob Tan in April 2023 (Wikimedia Commons, CC BY 4.0). To correct one, edit its line and run `tools/doncaster.py` again.
 - The other 7,700 or so stand on their mapped outlines at their mapped heights. Everything else about them is typical of the area, not the real thing.
 
@@ -68,6 +70,7 @@ Until 29/12/2026 the site also offered the council's 2018 textured mesh as a sec
 | Building outlines and roof heights, awning lines, and walls you can't walk through | City of Melbourne 2023 Building Footprints | CC BY 4.0 |
 | Where each tree stands and what kind it is | City of Melbourne Urban Forest | CC BY 4.0 |
 | Street and building names, tram lines, water | OpenStreetMap contributors through Overture Maps, 2026-12-16 release | ODbL |
+| Which street each Doncaster house faces | G-NAF © Geoscape Australia, through Overture Maps addresses, 2026-12-16 release | Open G-NAF End User Licence Agreement |
 | Shop names, and the reference for Doncaster's larger buildings | Overture Maps places, 2026-12-16 release; aerial photos by Bob Tan, April 2023 | CDLA Permissive 2.0; CC BY 4.0 |
 | Ground heights outside the centre | Copernicus DEM GLO-30, fitted to the council's ground levels | Copernicus licence, credit required |
 

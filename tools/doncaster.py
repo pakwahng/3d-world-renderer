@@ -45,6 +45,39 @@ def green_up(_, path, yard, o, size):
     if on.any(): a[on] = (134, 150, 104); Image.fromarray(a.astype('u1')).save(path, quality=82, method=6)
 
 
+def storeys(r, h):
+    """How many floors a house has. The map's own count comes first. Satellite heights read low: where the map has both,
+    half the two storey houses here measure under 4.9 m, so anything over 4.8 m is taken as two."""
+    n = r.get('num_floors')
+    return min(int(n), 3) if n else 2 if h > 4.8 else 1
+
+
+def addresses(clip, tree, G):
+    """The streets each building's addresses are in, most common first, and how many addresses it has."""
+    got = collections.defaultdict(list)
+    for r in pq.read_table(RAW + 'address.parquet', columns=['geometry', 'street']).to_pylist():
+        p = shapely.transform(shapely.from_wkb(r['geometry']), lambda c: ll2m(c) - [OX, OY])
+        if not clip.contains(p) or not r['street']: continue
+        near = [int(k) for k in tree.query(p.buffer(20)) if G[k].area > 60]
+        if near: k = min(near, key=lambda k: G[k].distance(p)); got[k].append((G[k].distance(p) > .01, r['street'].upper())) if G[k].distance(p) < 20 else None
+    return {k: ([a for a, _ in collections.Counter(s for _, s in v).most_common()], sum(not out for out, _ in v)) for k, v in got.items()}
+
+
+def reroof(A, at, v, o, on):
+    """Pitched roofs for houses whose outline was too ragged for one: tidy the outline first."""
+    old = np.r_[0, np.cumsum(A['br'].astype(int))]; hp, hs, ha = np.round(unstep(A['hp']) * 20).T, A['hs'].reshape(2, -1), A['ha']; P, S_, H, n, made = [], [], [], [], 0
+    for b in range(len(A['br'])):
+        k = slice(old[b], old[b + 1]); rects = []
+        if on[b]:
+            p = shapely.Polygon(v[at[b]:at[b + 1]]).buffer(0)
+            for tidy in (.8, 1.5, 2.2):
+                q = p.simplify(tidy); rects = roof(q, False) if q.geom_type == 'Polygon' and q.is_valid else []
+                if rects: break
+        if rects: made += 1; R = np.array(rects, float); P.append(np.round((R[:, :2] - o) * 20).T); S_.append(np.round(R[:, 2:4] * 20).T); H.append(np.round(R[:, 4] % np.pi / np.pi * 65535)); n.append(len(R))
+        else: P.append(hp[:, k]); S_.append(hs[:, k]); H.append(ha[k]); n.append(A['br'][b])
+    A.update(hp=steps(np.hstack(P).T / 20), hs=np.hstack(S_).astype(A['hs'].dtype), ha=np.concatenate(H).astype(A['ha'].dtype), br=np.array(n, 'u1')); return made
+
+
 def roads(clip):
     out = []
     for r in pq.read_table(RAW + 'segment.parquet', columns=['geometry', 'class', 'subtype', 'subclass', 'access_restrictions', 'names']).to_pylist():
@@ -68,7 +101,7 @@ def main():
     info['walls'], info['roofs'] = WALLS + MORE_WALLS, ROOFS + MORE_ROOFS; info['fine'] = PLOT
     json.dump(info, open(OUT + 'index.json', 'w'), separators=(',', ':'), ensure_ascii=False)
     # ---- the map ----
-    t = pq.read_table(RAW + 'building.parquet', columns=['geometry', 'class', 'subtype', 'names', 'num_floors', 'height']).to_pylist()
+    t = pq.read_table(RAW + 'building.parquet', columns=['geometry', 'class', 'subtype', 'names', 'num_floors', 'height', 'roof_shape']).to_pylist()
     to = lambda w: shapely.make_valid(shapely.transform(shapely.from_wkb(w), lambda c: ll2m(c) - [OX, OY]))
     for r in t: r['g'] = to(r['geometry'])
     t = [r for r in t if r['g'].intersects(clip)]; G = np.array([r['g'] for r in t], object); tree = STRtree(G)
@@ -80,7 +113,7 @@ def main():
         if not area.contains(p) or (r['confidence'] or 0) < .7 or not c or any(w in c for w in NOT_SHOPS): continue
         i = tree.query_nearest(p, max_distance=12)
         if len(i) and len(r['names']['primary']) < 30: shops[int(i[0])].append((-r['confidence'], r['names']['primary']))
-    marks = []
+    homes_on = addresses(clip.buffer(60), tree, G); marks = []
     for m in MARKS:
         i = tree.query(shapely.Point(m['at'][0] + 13000, m['at'][1] + 3000).buffer(3), predicate='intersects'); assert len(i), m['at']; k = min(i, key=lambda k: G[k].area); marks.append((G[k], m, int(k)))
     marked = {i: m for _, m, i in marks}
@@ -88,11 +121,13 @@ def main():
     cells = sorted({(int(np.floor(x / CELL)), int(np.floor(y / CELL))) for x in np.arange(area.bounds[0], area.bounds[2] + 99, 100) for y in np.arange(area.bounds[1], area.bounds[3] + 99, 100)})
     for i, j in cells:
         path = f'{OUT}near/{i}_{j}.bin'; A, head = unpack(path); o = np.array([i, j]) * CELL
-        A['bs'] = A.setdefault('bo', A['bs'].copy()).copy()                    # how suburbs.py had them
+        A['bs'] = A.setdefault('bo', A['bs'].copy()).copy(); A['bh'] = A.setdefault('ho', A['bh'].copy()).copy()      # how suburbs.py had them
         for k in ('fd', 'yv', 'fv', 'fk', 'gyv', 'gyi'): A.pop(k, None)
         extra = head.pop('planted', 0)
         if extra: A = plant(A, None, extra)
         rng = np.random.default_rng(i * 1000 + j); n = A['bn'].astype(int); at = np.r_[0, np.cumsum(n)]; v = unstep(A['bv']) + o
+        mid_ = [shapely.Polygon(v[at[b]:at[b + 1]]).buffer(0) for b in range(len(n))]; own = [next(iter(tree.query(p.representative_point(), predicate='intersects')), -1) for p in mid_]
+        made['roofs'] += reroof(A, at, v, o, [not A['br'][b] and 60 < p.area < 620 and A['ho'][b] < 210 and area.contains(p.centroid) and own[b] >= 0 and own[b] not in marked and t[own[b]].get('roof_shape') != 'flat' and t[own[b]]['class'] not in (*SHOP, 'school', 'apartments', 'roof', 'carport') and not A['bo'][b] & 8 for b, p in enumerate(mid_)])
         plots = np.zeros(len(n), 'u1'); homes = []; blocks = []; signs = []; drives = []; fences = []; seen = set()
         for b in range(len(n)):
             q = v[at[b]:at[b + 1]]; p = shapely.Polygon(q); p = p if p.is_valid else p.buffer(0); c = np.array(p.centroid.coords[0])
@@ -100,7 +135,10 @@ def main():
             hit = tree.query(p.representative_point(), predicate='intersects'); w = int(hit[0]) if len(hit) else -1; r = t[w] if w >= 0 else dict(names=None, num_floors=None); cls = r.get('class'); r['class'] = cls
             plots[b] = 1 + int((c[1] - o[1]) // PLOT) * 5 + int((c[0] - o[0]) // PLOT); h = A['bh'][b] / 20; m = marked.get(w); u, L, N = edges(q)
             party = [k for k in range(len(q)) if L[k] > 1 and any(x != w for x in tree.query(shapely.Point((q[k] + q[(k + 1) % len(q)]) / 2 + N[k] * .7), predicate='intersects'))]
-            d, k = near_road(shapely.Point(c)); face = None
+            d, k = near_road(shapely.Point(c)); face = None; streets, doors = homes_on.get(w, ([], 0))
+            for s in streets:                                                                      # the street in its address, not just the nearest one
+                named = [(lines_[x].distance(shapely.Point(c)), x) for x in rt.query(shapely.Point(c).buffer(70)) if (road[x][3] or '').upper() == s]
+                if named: made['turned'] += min(named)[1] != k and road[min(named)[1]][3] != road[k][3]; k = min(named)[1]; d = min(named)[0] - road[k][1] / 2; break
             if k is not None: x = lines_[k].interpolate(lines_[k].project(shapely.Point(c))); face = np.array([x.x, x.y]) - c; face /= max(np.hypot(*face), .1)
             if m:
                 A['bh'][b] = round(max(z1 for *_, z1 in [(0, s['z'][1]) for s in m['parts']]) * 20) if not m.get('low') else round(m['low'] * 20); A['bs'][b] = 1 if m.get('low') or A['bh'][b] < 520 else 2 if m['parts'][0]['s'] == 'dark' else 4
@@ -108,9 +146,9 @@ def main():
                 if w not in seen: seen.add(w); blocks += build(m, G[w], plots[b], b, signs, o, A['bz'][b] / 20)
                 elif not m.get('whole', 1): pass
                 made['photographed'] += 1; continue
-            trade = cls in SHOP or r.get('subtype') == 'commercial' or bool(A['bs'][b] & 8); big = p.area > 620 or h > 10.5 or trade or cls in ('school', 'parking', 'apartments') and p.area > 330
+            trade = cls in SHOP or r.get('subtype') == 'commercial' or bool(A['bs'][b] & 8); roomy = 900 if doors < 3 and cls not in ('school', 'apartments', 'parking') and r.get('subtype') in (None, 'residential') else 620; big = p.area > roomy or h > 10.5 and (r.get('num_floors') or 9) > 3 or trade or cls in ('school', 'parking', 'apartments') and p.area > 330
             if big and not A['br'][b]:
-                floors = max(1, round((h - .6) / 3.3)); kind = 'flats' if (cls == 'apartments' or h > 9 and not trade) and h > 5 else 'shop' if trade and h < 13 else 'school'; pick = [W0, W0 + 1, W0 + 3, W0 + 4, W0 + 5, 6] if kind == 'flats' else [6, 8, W0 + 4, W0 + 5, 5] if kind == 'shop' else [W0 + 1, W0 + 2, W0, 2]
+                floors = max(1, round((h - .6) / 3.3)); kind = 'flats' if (cls == 'apartments' or (h > 9 or doors > 2) and not trade) and h > 5 else 'shop' if trade and h < 13 else 'school'; pick = [W0, W0 + 1, W0 + 3, W0 + 4, W0 + 5, 6] if kind == 'flats' else [6, 8, W0 + 4, W0 + 5, 5] if kind == 'shop' else [W0 + 1, W0 + 2, W0, 2]
                 A['bw'][b] = rng.choice(pick); A['bf'][b] = rng.choice([4, 5, 8, R0 + 5]); A['bs'][b] = 1 if h < 26 else 4; fronts = [int(e) for e in range(len(q)) if face is not None and N[e] @ face > .6 and L[e] > 5 and e not in party][:6] if d < 70 else []
                 blocks.append(dict(b=b, plot=int(plots[b]), z=[0, round(h, 1)], s=kind, n=floors, c=info['walls'][A['bw'][b]], c2='#e4e3dd' if kind == 'flats' else '#3c4144', r=info['roofs'][A['bf'][b]], f=fronts, x=party))
                 if kind == 'shop' and fronts and shops.get(w):
@@ -118,7 +156,9 @@ def main():
                     for a, s in enumerate(names): signs.append(sign(s, q[e] + u[e] * L[e] * (a + .5) / len(names) - o, u[e], A['bz'][b] / 20 + min(h - .55, 4.3), min(L[e] / len(names) - 1, 9), .9, plots[b])); made['signs'] += 1
                 made[kind] += 1; continue
             # ---- a house ----
-            small = p.area < 60 or cls in ('garage', 'shed', 'carport'); x = rng.random(); two = h > 6.2
+            small = p.area < 60 or cls in ('garage', 'shed', 'carport'); x = rng.random(); tall = 1 if small else storeys(r, h)
+            if tall > 1: h = 8 + (tall - 2) * 2.8 + rng.random() * .5 - .25; A['bh'][b] = round(h * 20); made[f'{tall} storeys'] += 1
+            elif h > 5.6: h = 5.2; A['bh'][b] = 104
             A['bw'][b] = W0 + rng.choice(9, p=[.2, .27, .12, .1, .14, .04, .06, .02, .05]) if x < .9 else rng.choice([4, 5, 7]); A['bf'][b] = (R0 + rng.choice(8, p=[.3, .2, .16, .12, .1, .04, .04, .04])) if A['br'][b] else rng.choice([4, 5, 8, R0 + 5])
             A['bs'][b] = (A['bs'][b] & 16); front, garage, gu, gw, door = -1, -1, 0, 0, 0
             if face is not None and d < 60:
@@ -153,7 +193,7 @@ def main():
                             if len(tree.query(fat, predicate='intersects')) or any(lines_[z].distance(s) < road[z][1] / 2 + 3.2 for z in rt.query(s.buffer(12))) or any(f.intersects(fat) for f in fence_tree[-60:]): continue
                             if s.distance(p) < 2: continue
                             fence_tree.append(s.buffer(.2)); fences.append((*(np.array(s.coords).reshape(-1) - np.tile(o, 2)), fk)); made['fences'] += 1
-            homes.append([b, front, garage, round(float(gu), 2), round(float(gw), 2), round(float(door), 2), int(small) | (2 if two else 0), party]); made['houses'] += 1
+            homes.append([b, front, garage, round(float(gu), 2), round(float(gw), 2), round(float(door), 2), int(small) | tall - 1 << 1, party]); made['houses'] += 1
         A['fd'] = plots
         if drives: A['yv'] = np.round((np.array(drives) - o).reshape(-1) * 20).clip(-32000, 32000).astype('<i2')
         if fences: f = np.array(fences); A['fv'] = np.round(f[:, :4].reshape(-1) * 20).astype('<i2'); A['fk'] = f[:, 4].astype('u1')

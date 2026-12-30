@@ -39,6 +39,10 @@ def main():
     s3 = fs.S3FileSystem(anonymous=True, region="us-west-2")
     path = f"overturemaps-us-west-2/release/{RELEASE}/theme=divisions/type=division_area/"
     pq.write_table(ds.dataset(path, filesystem=s3, format="parquet").to_table(filter=box), OUT / "division_area.parquet")
+    # address points round Doncaster, used to turn each house to the street in its address
+    near = (f("bbox", "xmin") < 145.16) & (f("bbox", "xmax") > 145.09) & (f("bbox", "ymin") < -37.765) & (f("bbox", "ymax") > -37.81)
+    path = f"overturemaps-us-west-2/release/{RELEASE}/theme=addresses/type=address/"
+    pq.write_table(ds.dataset(path, filesystem=s3, format="parquet").to_table(filter=near), OUT / "address.parquet")
     for name, url in FILES.items():
         urllib.request.urlretrieve(url, OUT / name)
 

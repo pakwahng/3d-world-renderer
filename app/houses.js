@@ -84,12 +84,12 @@ const DOORS = [[108, 52, 44], [52, 66, 82], [70, 62, 54], [226, 224, 216], [44, 
 const GARAGES = [[224, 222, 214], [206, 200, 186], [120, 110, 98], [90, 94, 97], [150, 116, 84]];
 
 function house(m, d, look, x0, y0, rec, q, tris, rects) {
-  const [b, front, garage, gu, gw, door, how, blank] = rec, small = how & 1, two = how & 2, r = dice(b * 131 + x0 * 7 + y0), n = q.length / 2;
+  const [b, front, garage, gu, gw, door, how, blank] = rec, small = how & 1, tall = 1 + (how >> 1), r = dice(b * 131 + x0 * 7 + y0), n = q.length / 2;
   const z = d.bz[b] / 20, low = d.bl[b] / 20 - 0.6, h = d.bh[b] / 20, wall = look.walls[d.bw[b]], tile = look.roofs[d.bf[b]], gable = (d.bs[b] & 16) !== 0;
   const most = rects.reduce((s, p) => Math.max(s, p[3]), 0), slope = most ? Math.min(PITCH, 2.8 / most, h * 0.42 / most) : 0, eave = z + h - most * slope;
   const brick = !small && wall[0] > wall[2] * 1.12 ? 1 : r() < 0.3 && !small ? 4 : 0, trim = r() < 0.7 ? TRIM : r() < 0.5 ? [88, 72, 60] : STEEL, light = trim === TRIM ? 0.85 : 0.2;
   const ground = (u, s) => { const p = s.at(u, 0, 0.3); return height(x0 + p[0], y0 + p[1]); };
-  const floors = two && eave - z > 4.6 ? 2 : 1, step = floors === 2 ? (eave - z) / 2 : eave - z, upper = floors === 2 && r() < 0.35 ? (brick ? [226, 220, 206] : tone(wall, 0.85)) : wall;
+  const floors = Math.max(1, Math.min(tall, Math.floor((eave - z) / 2.3))), step = (eave - z) / floors, upper = floors > 1 && r() < 0.35 ? (brick ? [226, 220, 206] : tone(wall, 0.85)) : wall;
   for (let k = 0; k < n; k++) {
     const e = (k + 1) % n, s = new Side(m, [q[k * 2], q[k * 2 + 1]], [q[e * 2], q[e * 2 + 1]]), L = s.L, holes = [], things = [];
     if (k === garage) {
@@ -129,7 +129,7 @@ function house(m, d, look, x0, y0, rec, q, tris, rects) {
       }
     }
     const flat = rects.length ? eave : z + h;
-    if (floors === 2 && upper !== wall) { const cut = z + step - 0.12, lowHoles = [], high = []; for (const o of holes) { if (o[2] >= cut) high.push(o); else if (o[3] <= cut) lowHoles.push(o); else { lowHoles.push([o[0], o[1], o[2], cut]); high.push([o[0], o[1], cut, o[3]]); } } s.wall(low, cut, lowHoles, wall, brick); s.wall(cut, flat, high, upper, 0); }
+    if (floors > 1 && upper !== wall) { const cut = z + step - 0.12, lowHoles = [], high = []; for (const o of holes) { if (o[2] >= cut) high.push(o); else if (o[3] <= cut) lowHoles.push(o); else { lowHoles.push([o[0], o[1], o[2], cut]); high.push([o[0], o[1], cut, o[3]]); } } s.wall(low, cut, lowHoles, wall, brick); s.wall(cut, flat, high, upper, 0); }
     else s.wall(low, flat, holes, wall, brick);
     for (const f of things) f();
     if (k === front && L > 5 && !small) s.box(L - 0.16, L - 0.08, z - 0.6, eave - 0.05, 0, 0.08, tone(trim, 0.9));           // downpipe
