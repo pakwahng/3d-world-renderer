@@ -139,6 +139,11 @@ function house(m, d, look, x0, y0, rec, q, tris, rects) {
     if (k === front && L > 5 && !small) s.box(L - 0.16, L - 0.08, z - 0.6, eave - 0.05, 0, 0.08, tone(trim, 0.9));           // downpipe
     if (!rects.length) s.box(-0.12, L + 0.12, z + h - 0.02, z + h + 0.2, -0.1, 0.22, trim);                                     // a flat roof's edge
   }
+  if (own.port) {                                                                                                  // a carport beside the house, open to the south
+    const [ax, ay, bx, by] = own.port, s = new Side(m, [ax, ay], [bx, ay]), back = ay - by, w = bx - ax, f = [0, w].flatMap((u) => [0, back].map((v) => { const p = s.at(u, 0, v); return height(x0 + p[0], y0 + p[1]); })), top = Math.max(Math.min(Math.max(...f) + 2.4, eave - 0.05), Math.max(...f) + 2.1);
+    s.box(0, w, top, top + 0.22, back, 0, trim);
+    for (const u of [0.1, w - 0.22]) for (const v of [back + 0.1, back / 2, -0.3]) s.box(u, u + 0.12, Math.min(...f) - 0.3, top, v, v + 0.12, trim);
+  }
   const cap = rects.length ? eave - 0.01 : z + h + 0.12;
   for (let t = 0; t < tris.length; t += 3) m.face([0, 1, 2].map((c) => [q[tris[t + c] * 2], q[tris[t + c] * 2 + 1], cap]), tile, rects.length ? 0 : 3, [0, 1, 2].map((c) => [q[tris[t + c] * 2], q[tris[t + c] * 2 + 1]]));
   // ---- pitched roofs, with eaves, ridge and hip caps ----
