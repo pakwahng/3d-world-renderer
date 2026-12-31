@@ -46,10 +46,12 @@ def green_up(_, path, yard, o, size):
     if on.any(): a[on] = (134, 150, 104); Image.fromarray(a.astype('u1')).save(path, quality=82, method=6)
 
 
-def told(own, o):
+def told(own, o, q):
     """What the viewer needs to know about a house described by hand, with places measured from its square's corner."""
-    out = {k: v for k, v in own['own'].items() if k not in ('drives', 'port')} | dict(carport=int(own['garage'] < 0))
+    out = {k: v for k, v in own['own'].items() if k not in ('drives', 'port', 'entry')} | dict(carport=int(own['garage'] < 0))
     if 'port' in own['own']: x0, y0, x1, y1 = own['own']['port']; out['port'] = [round(float(a), 2) for a in (x0 + 13000 - o[0], y0 + 3000 - o[1], x1 + 13000 - o[0], y1 + 3000 - o[1])]
+    if 'entry' in own['own']:                                                                      # which side of the outline, and how far along it
+        x = shapely.Point(own['own']['entry'][0] + 13000, own['own']['entry'][1] + 3000); sides = [shapely.LineString([q[k], q[(k + 1) % len(q)]]) for k in range(len(q))]; k = min(range(len(q)), key=lambda k: sides[k].distance(x)); out['entry'] = [k, round(float(sides[k].project(x)), 2)]
     return out
 
 def storeys(r, h):
@@ -210,7 +212,7 @@ def main():
                             if len(tree.query(fat, predicate='intersects')) or any(lines_[z].distance(s) < road[z][1] / 2 + 3.2 for z in rt.query(s.buffer(12))) or any(f.intersects(fat) for f in fence_tree[-60:]): continue
                             if s.distance(p) < 2: continue
                             fence_tree.append(s.buffer(.2)); fences.append((*(np.array(s.coords).reshape(-1) - np.tile(o, 2)), fk)); made['fences'] += 1
-            homes.append([b, front, garage, round(float(gu), 2), round(float(gw), 2), round(float(door), 2), int(small) | tall - 1 << 1, party, *([told(own, o)] if own else [])]); made['houses'] += 1
+            homes.append([b, front, garage, round(float(gu), 2), round(float(gw), 2), round(float(door), 2), int(small) | tall - 1 << 1, party, *([told(own, o, q)] if own else [])]); made['houses'] += 1
         A['fd'] = plots
         if drives: A['yv'] = np.round((np.array(drives) - o).reshape(-1) * 20).clip(-32000, 32000).astype('<i2')
         if fences: f = np.array(fences); A['fv'] = np.round(f[:, :4].reshape(-1) * 20).astype('<i2'); A['fk'] = f[:, 4].astype('u1')
