@@ -84,7 +84,7 @@ const DOORS = [[108, 52, 44], [52, 66, 82], [70, 62, 54], [226, 224, 216], [44, 
 const GARAGES = [[224, 222, 214], [206, 200, 186], [120, 110, 98], [90, 94, 97], [150, 116, 84]];
 
 function house(m, d, look, x0, y0, rec, q, tris, rects) {
-  const [b, front, garage, gu, gw, door, how, blank, own = {}] = rec, small = how & 1, tall = 1 + (how >> 1), r = dice(b * 131 + x0 * 7 + y0), n = q.length / 2;
+  const [b, front, garage, gu, gw, along, how, blank, own = {}] = rec, door = own.entry ? own.entry[1] : along, small = how & 1, tall = 1 + (how >> 1), r = dice(b * 131 + x0 * 7 + y0), n = q.length / 2;
   const z = d.bz[b] / 20, low = d.bl[b] / 20 - 0.6, h = d.bh[b] / 20, wall = look.walls[d.bw[b]], tile = look.roofs[d.bf[b]], gable = (d.bs[b] & 16) !== 0;
   const most = rects.reduce((s, p) => Math.max(s, p[3]), 0), slope = most ? Math.min(PITCH, 2.8 / most, h * 0.42 / most) : 0, eave = z + h - most * slope;
   const brick = !small && wall[0] > wall[2] * 1.12 ? 1 : r() < 0.3 && !small ? 4 : 0, trim = ((t) => own.trim ? hexed(own.trim) : t)(r() < 0.7 ? TRIM : r() < 0.5 ? [88, 72, 60] : STEEL), light = trim === TRIM ? 0.85 : 0.2;
@@ -102,14 +102,14 @@ function house(m, d, look, x0, y0, rec, q, tris, rects) {
       if (!own.carport) things.push(() => { s.quad(gu, gu + gw, f, t, -0.11, c); for (let v = f + 0.55; v < t - 0.1; v += 0.55) s.quad(gu, gu + gw, v, v + 0.035, -0.1, tone(c, 0.72)); });
     }
     let doorAt = null;
-    if (k === front && !small && door > 0.6 && door < L - 0.6) {
+    if (k === (own.entry ? own.entry[0] : front) && !small && door > 0.6 && door < L - 0.6) {
       const f = Math.min(Math.max(ground(door, s), z - 2.5) + 0.18, eave - 2.3), t = Math.min(f + 2.12, eave - 0.1), c = DOORS[Math.floor(r() * DOORS.length)], side = r() < 0.4 && door + 1.05 < L - 0.3;
       doorAt = f; holes.push([door - 0.48, door + (side ? 0.95 : 0.48), f, t]);
       things.push(() => {
         s.quad(door - 0.48, door + 0.48, f, t, -0.1, c); s.quad(door + 0.3, door + 0.36, f + 0.95, f + 1.1, -0.085, [200, 196, 180]); if (side) s.glass(door + 0.5, door + 0.95, f, t, -0.1, 1, 1, [0, r(), light]);
         s.box(door - 0.8, door + 0.8, f - 0.6, f - 0.02, 0, 1.3, [176, 172, 162]);
         const style = r();
-        if (style < 0.7 && f + 2.6 < eave + 0.4) {                                                     // a porch
+        if (style < 0.7 && !own.entry && f + 2.6 < eave + 0.4) {                                                     // a porch
           const top = Math.min(f + 2.5, eave - 0.05); s.box(door - 1.2, door + 1.2, top, top + 0.16, 0, 1.6, trim);
           for (const u of [door - 1.1, door + 0.98]) s.box(u, u + 0.12, f - 0.5, top, 1.4, 1.52, trim);
         }
@@ -142,7 +142,7 @@ function house(m, d, look, x0, y0, rec, q, tris, rects) {
   if (own.port) {                                                                                                  // a carport beside the house, open to the south
     const [ax, ay, bx, by] = own.port, s = new Side(m, [ax, ay], [bx, ay]), back = ay - by, w = bx - ax, f = [0, w].flatMap((u) => [0, back].map((v) => { const p = s.at(u, 0, v); return height(x0 + p[0], y0 + p[1]); })), top = Math.max(Math.min(Math.max(...f) + 2.4, eave - 0.05), Math.max(...f) + 2.1);
     s.box(0, w, top, top + 0.22, back, 0, trim);
-    for (const u of [0.1, w - 0.22]) for (const v of [back + 0.1, back / 2, -0.3]) s.box(u, u + 0.12, Math.min(...f) - 0.3, top, v, v + 0.12, trim);
+    for (const u of [0.1, w - 0.22]) for (const v of [back + 0.1, ...(own.entry ? [] : [back / 2]), -0.3]) s.box(u, u + 0.12, Math.min(...f) - 0.3, top, v, v + 0.12, trim);
   }
   const cap = rects.length ? eave - 0.01 : z + h + 0.12;
   for (let t = 0; t < tris.length; t += 3) m.face([0, 1, 2].map((c) => [q[tris[t + c] * 2], q[tris[t + c] * 2 + 1], cap]), tile, rects.length ? 0 : 3, [0, 1, 2].map((c) => [q[tris[t + c] * 2], q[tris[t + c] * 2 + 1]]));
