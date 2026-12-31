@@ -179,10 +179,10 @@ function streets(d, cell) {
   if (d.rk) { const v = walk(d.rv); let at = 0; for (let k = 0; k < d.rk.length; k++) { roads.push({ k: d.rk[k] & 31, w: d.rw[k] / 20, name: d.names[d.rn[k]], line: v.slice(at, at + d.rc[k] * 2) }); at += d.rc[k] * 2; } }
   const each = (pick, fn) => { for (const r of roads) if (pick(r.k)) fn(r); };
   each((k) => k === 16, (r) => g.ribbon(r.line, -r.w, r.w, 6));
-  if (d.yv) for (let k = 0; k < d.yv.length; k += 8) g.add(Array.from(d.yv.subarray(k, k + 8), (c) => c / 20), 5);
   each((k) => k > 9 && k < 16, (r) => g.ribbon(r.line, -r.w, r.w, 8, true));
   each((k) => k > 1 && k < 8, (r) => g.ribbon(r.line, -r.w - 3.2, r.w + 3.2, 8, true));
   each((k) => k > 1 && k < 7, (r) => g.ribbon(r.line, -r.w - 1.7, r.w + 1.7, 7, true));
+  if (d.yv) for (let k = 0; k < d.yv.length; k += 8) g.add(Array.from(d.yv.subarray(k, k + 8), (c) => c / 20), 5);   // driveways cross the footpath and the nature strip
   each((k) => k === 9, (r) => g.ribbon(r.line, -r.w, r.w, 5, true));
   each((k) => k > 1 && k < 7, (r) => g.ribbon(r.line, -r.w - 0.3, r.w + 0.3, 5, true));
   each((k) => k < 9, (r) => g.ribbon(r.line, -r.w, r.w, 9, true));

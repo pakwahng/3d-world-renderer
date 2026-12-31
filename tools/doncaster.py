@@ -46,6 +46,12 @@ def green_up(_, path, yard, o, size):
     if on.any(): a[on] = (134, 150, 104); Image.fromarray(a.astype('u1')).save(path, quality=82, method=6)
 
 
+def told(own, o):
+    """What the viewer needs to know about a house described by hand, with places measured from its square's corner."""
+    out = {k: v for k, v in own['own'].items() if k not in ('drives', 'port')} | dict(carport=int(own['garage'] < 0))
+    if 'port' in own['own']: x0, y0, x1, y1 = own['own']['port']; out['port'] = [round(float(a), 2) for a in (x0 + 13000 - o[0], y0 + 3000 - o[1], x1 + 13000 - o[0], y1 + 3000 - o[1])]
+    return out
+
 def storeys(r, h):
     """How many floors a house has. The map's own count comes first. Satellite heights tell little: single
     storey houses here reach 5.3 m and half of the two storey ones measure under 4.9 m. So two only when it is clear."""
@@ -131,7 +137,7 @@ def main():
         rng = np.random.default_rng(i * 1000 + j); n = A['bn'].astype(int); at = np.r_[0, np.cumsum(n)]; v = unstep(A['bv']) + o
         mid_ = [shapely.Polygon(v[at[b]:at[b + 1]]).buffer(0) for b in range(len(n))]; own = [next(iter(tree.query(p.representative_point(), predicate='intersects')), -1) for p in mid_]
         made['roofs'] += reroof(A, at, v, o, [not A['br'][b] and 60 < p.area < 620 and A['ho'][b] < 210 and area.contains(p.centroid) and own[b] >= 0 and own[b] not in marked and t[own[b]].get('roof_shape') != 'flat' and t[own[b]]['class'] not in (*SHOP, 'school', 'apartments', 'roof', 'carport') and not A['bo'][b] & 8 for b, p in enumerate(mid_)])
-        plots = np.zeros(len(n), 'u1'); homes = []; blocks = []; signs = []; drives = []; fences = []; seen = set()
+        plots = np.zeros(len(n), 'u1'); homes = []; blocks = []; signs = []; drives = []; wide_drives = []; fences = []; seen = set()
         for b in range(len(n)):
             q = v[at[b]:at[b + 1]]; p = shapely.Polygon(q); p = p if p.is_valid else p.buffer(0); c = np.array(p.centroid.coords[0])
             if not area.contains(shapely.Point(c)): continue
@@ -186,6 +192,8 @@ def main():
                     if ok and not any(G[x].intersection(quad).area > .6 for x in tree.query(quad)): drives.append(np.array(quad.exterior.coords)[:4]); made['drives'] += 1
                     else: garage = -1 if not small and not own else garage
                 else: garage = -1
+                if own and 'drives' in own['own']:
+                    for quad in own['own']['drives']: quad = shapely.Polygon(np.array(quad) + (13000, 3000)); drives.append(np.array(shapely.geometry.polygon.orient(quad, -1).exterior.coords)[:4]); wide_drives.append(quad); made['drives'] += 1
                 lo, hi = (0, L[front]) if garage != front else ((gu + gw, L[front]) if gu < 1 else (0, gu)); door = lo + (hi - lo) * (.24 + .5 * rng.random())
                 # a fence or hedge along the footpath, with gaps for the drive and the front path
                 ln, wide, kk, _ = road[k]
@@ -202,13 +210,13 @@ def main():
                             if len(tree.query(fat, predicate='intersects')) or any(lines_[z].distance(s) < road[z][1] / 2 + 3.2 for z in rt.query(s.buffer(12))) or any(f.intersects(fat) for f in fence_tree[-60:]): continue
                             if s.distance(p) < 2: continue
                             fence_tree.append(s.buffer(.2)); fences.append((*(np.array(s.coords).reshape(-1) - np.tile(o, 2)), fk)); made['fences'] += 1
-            homes.append([b, front, garage, round(float(gu), 2), round(float(gw), 2), round(float(door), 2), int(small) | tall - 1 << 1, party, *([own['own'] | dict(carport=int(own['garage'] < 0))] if own else [])]); made['houses'] += 1
+            homes.append([b, front, garage, round(float(gu), 2), round(float(gw), 2), round(float(door), 2), int(small) | tall - 1 << 1, party, *([told(own, o)] if own else [])]); made['houses'] += 1
         A['fd'] = plots
         if drives: A['yv'] = np.round((np.array(drives) - o).reshape(-1) * 20).clip(-32000, 32000).astype('<i2')
         if fences: f = np.array(fences); A['fv'] = np.round(f[:, :4].reshape(-1) * 20).astype('<i2'); A['fk'] = f[:, 4].astype('u1')
         # no tree in a drive
         if 'tk' in A and drives:
-            tv = A['tv'].reshape(2, -1).T / 50 + o; keep = np.ones(len(tv), bool); keep[STRtree(shapely.points(tv)).query(np.array([shapely.Polygon(d).buffer(.6) for d in drives], object), predicate='intersects')[1]] = False
+            tv = A['tv'].reshape(2, -1).T / 50 + o; keep = np.ones(len(tv), bool); keep[STRtree(shapely.points(tv)).query(np.array([shapely.Polygon(d).buffer(.6) for d in drives] + [q.buffer(2) for q in wide_drives], object), predicate='intersects')[1]] = False
             A['tv'] = A['tv'].reshape(2, -1)[:, keep]
             for k in ('th', 'tr', 'tk', 'tz'): A[k] = A[k][keep]
         # ---- lawns and gardens round the houses, and the trees in them ----
